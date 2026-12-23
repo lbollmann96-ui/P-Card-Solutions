@@ -47,7 +47,7 @@ from starlette.background import BackgroundTask
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
-from scoring import score_audit, summarize
+from scoring import score_audit, summarize, get_rules, state_options
 from render_pdf import render_report_pdf, find_asset
 
 APP_DIR = Path(__file__).parent
@@ -73,7 +73,7 @@ signer = URLSafeTimedSerializer(SECRET_KEY, salt="pcard-report")
 audit_slots = asyncio.Semaphore(2)  # keeps memory in check on a small server
 pdf_slots = asyncio.Semaphore(1)
 
-SYSTEM_PROMPT = """You are a document-extraction engine for a South Carolina P-Card monthly reconciliation audit. You will be given a mixed, unlabeled packet of documents: a bank statement, receipts, and possibly an STLO (Single Transaction Limit Override) form, an Unblock Request email, and a Monthly Certification Form.
+SYSTEM_PROMPT = """You are a document-extraction engine for a South Carolina P-Card monthly reconciliation audit. You will be given a mixed, unlabeled packet of documents: a bank statement, receipts, and possibly a form approving a purchase above the card's transaction limit, a written exception for a blocked merchant, and a signed monthly statement certification.
 
 Your ONLY job is to read the documents and extract facts as JSON. Do NOT evaluate compliance yourself and do NOT decide Y/N on anything - a separate deterministic system handles all scoring.
 
@@ -104,6 +104,9 @@ Rules:
 - List every transaction from the bank statement exactly as it appears, including its MCC code. Do not omit any transaction.
 - For each receipt, match it to the single most likely statement transaction by comparing amount, date, and vendor name - set matched_transaction_id to that transaction's id, or null if nothing plausibly matches.
 - "justification_present" is true only if the receipt includes a short business-purpose explanation for the purchase, not just an itemized list of goods.
+- "stlo_form" is true if any document approves a purchase above the cardholder's transaction limit (for example a South Carolina STLO form, a limit-increase approval, or a purchase order for that purchase).
+- "unblock_email" is true if any document gives written approval or an exception to buy from a blocked or restricted merchant (for example a South Carolina Unblock Request email).
+- "certification_form" is true if any document is a monthly statement certification or reconciliation sign-off. For "signatures": "cardholder" is the cardholder's signature, "supervisor" is the supervisor's or approving official's signature, and "liaison" is a third sign-off such as a P-Card liaison or program coordinator.
 - If no certification form was uploaded, omit the "signatures" field (or set it to null).
 - If no bank statement was uploaded at all, respond with exactly {"error": "no statement found"} instead of the schema above.
 - Respond with ONLY the JSON object, nothing else."""
@@ -175,6 +178,7 @@ async def read_uploads(request):
     if not uploads:
         raise ValueError((400, "Add at least one file to audit."))
     files, total_bytes = [], 0
+    rules = get_rules(form.get("state"), _custom_stl(form.get("stl")))
     for f in uploads:
         raw = await f.read()  # in memory only, never written to disk
         total_bytes += len(raw)
@@ -187,7 +191,16 @@ async def read_uploads(request):
     pages = sum(p for *_, p in files)
     if pages > MAX_PAGES:
         raise ValueError((400, f"This packet has {pages} pages. The free tool handles up to {MAX_PAGES} pages per audit."))
-    return files, pages
+    return files, pages, rules
+
+
+def _custom_stl(value):
+    """The visitor's own transaction limit, if they typed a sensible one."""
+    try:
+        n = float(str(value or "").replace(",", "").replace("$", ""))
+    except ValueError:
+        return None
+    return n if 1 <= n <= 1000000 else None
 
 
 async def call_claude(content):
@@ -227,7 +240,7 @@ async def audit(request):
     if limit_msg:
         return err(429, limit_msg)
     try:
-        files, pages = await read_uploads(request)
+        files, pages, rules = await read_uploads(request)
     except ValueError as e:
         return err(*e.args[0])
 
@@ -252,12 +265,16 @@ async def audit(request):
     if extraction.get("error"):
         return err(422, "We couldn't find a P-Card statement in these files. Include the monthly statement along with the receipts and forms.")
 
-    items = score_audit(extraction)
+    items = score_audit(extraction, rules)
     summary = summarize(items)
     generated = datetime.now(timezone.utc).isoformat()
-    token = signer.dumps({"items": items, "summary": summary, "files": file_names, "pages": pages, "generated": generated})
+    state = {"code": rules["code"], "name": rules["name"], "stl": rules["stl"],
+             "specific": rules["specific"], "custom_stl": rules.get("custom_stl", False),
+             "basis": rules["basis"], "source": rules["source"]}
+    token = signer.dumps({"items": items, "summary": summary, "files": file_names, "pages": pages,
+                          "generated": generated, "state": state})
     return JSONResponse({"items": items, "summary": summary, "files": file_names, "pages": pages,
-                         "generated": generated, "report_token": token})
+                         "generated": generated, "state": state, "report_token": token})
 
 
 async def audit_pdf(request):
@@ -271,7 +288,7 @@ async def audit_pdf(request):
     out_path = Path(tempfile.gettempdir()) / f"pcard_audit_{uuid.uuid4().hex}.pdf"
     try:
         async with pdf_slots:
-            # Playwright's sync API can't run inside the event loop thread.
+            # Building the PDF is slow-ish CPU work; keep it off the event loop.
             await asyncio.to_thread(render_report_pdf, data["items"], data["summary"], out_path,
                                     files=data.get("files", []), generated=data.get("generated"))
     except Exception as e:
@@ -290,8 +307,25 @@ async def index(request):
     p = find_asset("index.html")
     if not p:
         return PlainTextResponse("index.html is missing from the deployment.", status_code=500)
-    html = p.read_text().replace("{{MAX_PAGES}}", str(MAX_PAGES)).replace("{{PER_DAY}}", str(PER_VISITOR_PER_DAY))
+    options = "".join(
+        f'<option value="{code}"{" selected" if code == "SC" else ""}>{label}</option>'
+        for code, label in state_options())
+    html = (p.read_text()
+            .replace("{{MAX_PAGES}}", str(MAX_PAGES))
+            .replace("{{PER_DAY}}", str(PER_VISITOR_PER_DAY))
+            .replace("{{STATE_OPTIONS}}", options)
+            .replace("{{STATE_INFO}}", _state_info_json()))
     return HTMLResponse(html)
+
+
+def _state_info_json():
+    info = {}
+    for code, _label in state_options():
+        r = get_rules(code)
+        info[code] = {"stl": r["stl"], "basis": r["basis"], "source": r["source"],
+                      "specific": r["specific"]}
+    # "</" can't appear inside a <script> block
+    return json.dumps(info).replace("</", "<\\/")
 
 
 STATIC_FILES = {"style.css": "text/css", "logo.png": "image/png"}
