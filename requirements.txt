@@ -4,4 +4,4 @@ python-multipart>=0.0.9
 httpx>=0.27
 itsdangerous>=2.1
 pypdf>=4.0
-playwright==1.44.0
+reportlab>=4.0
