@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-Card Compliance Review | P-Card Solutions</title>
+<meta name="description" content="Test a P-Card reconciliation packet against your state's purchasing card policy. Itemized findings, a compliance score and an audit-ready PDF report. Free, no account required.">
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.pill.na { background: #eef1f5; color: var(--muted); }
+
+/* state picker */
+.field-row { display: grid; grid-template-columns: 1fr 170px; align-items: end; gap: 10px; margin-bottom: 8px; }
+.field label { display: block; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--navy); margin-bottom: 5px; }
+.field label span { font-weight: 400; color: var(--faint); }
+.field select, .field input {
+  width: 100%; height: 42px; padding: 0 12px; border: 1px solid #c9d3e0; border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+}
+.field select:focus, .field input:focus { outline: 2px solid var(--blue-soft); border-color: var(--blue); }
+.state-note { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; line-height: 1.5; }
+.state-note b { color: var(--navy); font-weight: 600; }
+@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } }
+
+/* ---------- sticky header ---------- */
+.topbar { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.88);
+  backdrop-filter: saturate(160%) blur(10px); -webkit-backdrop-filter: saturate(160%) blur(10px);
+  transition: box-shadow .25s ease, border-color .25s ease; }
+.topbar.scrolled { box-shadow: 0 6px 20px rgba(11,37,69,.08); }
+.nav { align-items: center; }
+.nav a.active { color: var(--navy); }
+.nav .nav-cta { color: #fff; background: var(--navy); padding: 9px 16px; border-radius: 8px; font-weight: 600;
+  transition: background .2s ease, transform .2s ease; }
+.nav .nav-cta:hover { color: #fff; background: var(--blue); transform: translateY(-1px); }
+.progress-bar { position: absolute; left: 0; bottom: -1px; height: 2px; width: 0;
+  background: linear-gradient(90deg, var(--blue), #34a46f); }
+@media (max-width: 860px) { .nav { display: flex !important; } .nav a:not(.nav-cta) { display: none; } }
+@media (max-width: 480px) { .nav .nav-cta { padding: 8px 12px; font-size: 13px; } .brand svg { width: 190px; height: auto; } }
+section[id], #uploadCard { scroll-margin-top: 84px; }
+
+/* ---------- hero motion ---------- */
+.hero { position: relative; overflow: hidden; }
+.hero::before, .hero::after { content: ""; position: absolute; border-radius: 50%; filter: blur(60px);
+  opacity: .5; pointer-events: none; z-index: 0; }
+.hero::before { width: 520px; height: 520px; background: #d6e6fb; top: -220px; left: -160px;
+  animation: drift 18s ease-in-out infinite alternate; }
+.hero::after { width: 420px; height: 420px; background: #dcf1e5; bottom: -220px; right: -120px;
+  animation: drift 22s ease-in-out infinite alternate-reverse; }
+.hero .container { position: relative; z-index: 1; }
+@keyframes drift { to { transform: translate(60px, 40px) scale(1.08); } }
+.hero h1 .accent { background: linear-gradient(90deg, var(--blue), #1e8a56); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+.hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 30px; }
+.hero-ctas .btn { padding: 12px 20px; }
+.upload { transition: box-shadow .3s ease, transform .3s ease; }
+.upload:hover { box-shadow: 0 2px 4px rgba(11,37,69,.06), 0 18px 40px rgba(11,37,69,.12); }
+
+/* ---------- reveal on scroll ---------- */
+.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+.reveal.in { opacity: 1; transform: none; }
+.how .card, .checks .card, .svc { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.how .card:hover, .checks .card:hover, .svc:hover { transform: translateY(-4px);
+  box-shadow: 0 2px 4px rgba(11,37,69,.05), 0 16px 32px rgba(11,37,69,.1); border-color: #c9d8ec; }
+
+/* ---------- results CTA ---------- */
+.help-cta { margin: 22px 0 6px; padding: 24px 28px; border-radius: var(--radius); color: #fff;
+  background: linear-gradient(120deg, #0b2545 0%, #154a8a 100%); display: flex; align-items: center;
+  justify-content: space-between; gap: 20px; flex-wrap: wrap; box-shadow: var(--shadow); }
+.help-cta h3 { margin: 0 0 4px; font-size: 18px; }
+.help-cta p { margin: 0; color: #c9d7ea; font-size: 14.5px; max-width: 620px; }
+.btn-light { background: #fff; color: var(--navy); }
+.btn-light:hover { background: #eaf2fd; }
+
+/* ---------- services ---------- */
+.svcs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.svc { padding: 22px; }
+.svc .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--blue-soft); color: var(--blue);
+  display: grid; place-items: center; margin-bottom: 14px; transition: background .25s, color .25s; }
+.svc:hover .ic { background: var(--blue); color: #fff; }
+.svc .ic svg { width: 20px; height: 20px; }
+.svc h3 { font-size: 15.5px; margin: 0 0 6px; color: var(--navy); }
+.svc p { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+.svc a { font-size: 13.5px; font-weight: 600; }
+.svc a span { display: inline-block; transition: transform .2s; }
+.svc a:hover { text-decoration: none; }
+.svc a:hover span { transform: translateX(4px); }
+@media (max-width: 960px) { .svcs { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .svcs { grid-template-columns: 1fr; } }
+
+/* ---------- contact ---------- */
+.contact { display: grid; grid-template-columns: 1fr 1.25fr; gap: 0; overflow: hidden; padding: 0; }
+.contact-side { padding: 36px; color: #fff; background: linear-gradient(150deg, #0b2545 0%, #164f93 100%);
+  position: relative; overflow: hidden; }
+.contact-side::after { content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%;
+  border: 40px solid rgba(255,255,255,.06); right: -90px; bottom: -90px; }
+.contact-side h2 { color: #fff; font-size: 26px; margin: 0 0 10px; }
+.contact-side p { color: #c9d7ea; margin: 0 0 22px; }
+.contact-side ul { list-style: none; padding: 0; margin: 0 0 26px; }
+.contact-side li { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; color: #e3ecf8; font-size: 14.5px; }
+.contact-side li svg { flex: 0 0 18px; width: 18px; height: 18px; color: #7fd1a5; margin-top: 2px; }
+.contact-side .mail { color: #fff; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,.35); }
+.contact-side .mail:hover { text-decoration: none; border-color: #fff; }
+.contact-form { padding: 32px 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.contact-form .full { grid-column: 1 / -1; }
+.contact-form label { display: block; font-size: 12.5px; font-weight: 600; color: var(--navy); margin-bottom: 5px; }
+.contact-form input, .contact-form select, .contact-form textarea { width: 100%; padding: 10px 12px;
+  border: 1px solid #c9d3e0; border-radius: 8px; font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+  transition: border-color .2s, box-shadow .2s; }
+.contact-form textarea { min-height: 110px; resize: vertical; }
+.contact-form input:focus, .contact-form select:focus, .contact-form textarea:focus { outline: none;
+  border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.contact-form .btn { justify-self: start; padding: 12px 22px; }
+.contact-form .note { font-size: 12.5px; color: var(--faint); align-self: center; }
+.form-ok { grid-column: 1 / -1; background: var(--green-soft); color: var(--green); border-radius: 8px;
+  padding: 10px 14px; font-size: 14px; }
+@media (max-width: 860px) { .contact { grid-template-columns: 1fr; } .contact-form { grid-template-columns: 1fr; } }
+
+/* ---------- score animation ---------- */
+.ring { transition: background .2s linear; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .hero::before, .hero::after { animation: none; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="container">
+    <a class="brand" href="/">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 140" width="257" height="50" role="img" aria-label="P-Card Solutions, Auditing &amp; Consulting">
+        <defs>
+          <linearGradient id="pcardCard" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#1f74d6"/>
+            <stop offset="1" stop-color="#0b2545"/>
+          </linearGradient>
+        </defs>
+        <g transform="translate(0 23) scale(1.5)">
+          <rect x="2" y="4" width="74" height="47" rx="6" fill="url(#pcardCard)"/>
+          <rect x="10" y="15" width="12" height="9.5" rx="2" fill="#e5b746"/>
+          <path d="M10 19.75 H22 M16 15 V24.5 M13 15 V19.75 M19 19.75 V24.5" stroke="#c0912a" stroke-width="0.8" fill="none"/>
+          <path d="M27.5 16.5 A4.5 4.5 0 0 1 27.5 23 M30.5 14.5 A7.5 7.5 0 0 1 30.5 25 M33.5 12.5 A10.5 10.5 0 0 1 33.5 27" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+          <g fill="#ffffff" opacity="0.9">
+            <rect x="10" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="23" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="36" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="49" y="33" width="10" height="2.6" rx="1.3"/>
+          </g>
+          <rect x="10" y="41" width="20" height="2.2" rx="1.1" fill="#ffffff" opacity="0.55"/>
+          <circle cx="73" cy="47" r="12.5" fill="#1e8a56" stroke="#ffffff" stroke-width="3.2"/>
+          <path d="M66.8 47.2 L71 51.3 L79.2 42.8" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <text x="162" y="76" font-family="Sora, 'Arial Black', Arial, sans-serif" font-weight="800" font-size="46" fill="#0b2545" textLength="548" lengthAdjust="spacingAndGlyphs">P-CARD SOLUTIONS</text>
+        <text x="164" y="110" font-family="Sora, Arial, sans-serif" font-weight="600" font-size="13" fill="#1a6fd1" textLength="286" lengthAdjust="spacing">AUDITING &amp; CONSULTING</text>
+        <rect x="468" y="104.5" width="242" height="2" fill="#0b2545"/>
+      </svg>
+    </a>
+    <nav class="nav">
+      <a href="#how">How it works</a>
+      <a href="#checks">What we check</a>
+      <a href="#services">Consulting</a>
+      <a href="#privacy">Privacy</a>
+      <a class="nav-cta" href="#contact" data-service="General consultation">Book a consultation</a>
+    </nav>
+  </div>
+  <div class="progress-bar" id="scrollBar"></div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container">
+      <div>
+        <div class="eyebrow">Automated P-Card compliance review</div>
+        <h1>Find reconciliation exceptions <span class="accent">before your auditor does.</span></h1>
+        <p class="lede">Upload the monthly statement, receipts and supporting approvals. Every transaction is tested against your state's purchasing card policy, and you receive a compliance score, itemized findings and a report suitable for the reconciliation file.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#uploadCard" id="startBtn">Start a free review</a>
+          <a class="btn btn-ghost" href="#contact" data-service="General consultation">Talk to a P-Card consultant</a>
+        </div>
+        <ul class="points">
+          <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>No cost, no account</b><span>Up to {{PER_DAY}} reviews per day.</span></div></li>
+          <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Documents are never retained</b><span>Files are processed in memory and discarded when the review ends.</span></div></li>
+          <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Policy-specific testing</b><span>Transaction limits, merchant restrictions and approval requirements follow the state you select.</span></div></li>
+        </ul>
+      </div>
+
+      <div class="card upload" id="uploadCard">
+        <!-- choose files -->
+        <div id="pickView">
+          <h2>Upload your packet</h2>
+          <p class="hint">Select the governing state, then upload the complete monthly packet. Files may be in any order.</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="stateSelect">Governing state</label>
+              <select id="stateSelect">
+                <option value="AL">Alabama (general rules)</option>
+                <option value="AK">Alaska</option>
+                <option value="AZ">Arizona (general rules)</option>
+                <option value="AR">Arkansas (general rules)</option>
+                <option value="CA">California</option>
+                <option value="CO">Colorado</option>
+                <option value="CT">Connecticut (general rules)</option>
+                <option value="DE">Delaware (general rules)</option>
+                <option value="FL">Florida (general rules)</option>
+                <option value="GA">Georgia</option>
+                <option value="HI">Hawaii</option>
+                <option value="ID">Idaho (general rules)</option>
+                <option value="IL">Illinois (general rules)</option>
+                <option value="IN">Indiana (general rules)</option>
+                <option value="IA">Iowa (general rules)</option>
+                <option value="KS">Kansas (general rules)</option>
+                <option value="KY">Kentucky (general rules)</option>
+                <option value="LA">Louisiana (general rules)</option>
+                <option value="ME">Maine (general rules)</option>
+                <option value="MD">Maryland (general rules)</option>
+                <option value="MA">Massachusetts (general rules)</option>
+                <option value="MI">Michigan (general rules)</option>
+                <option value="MN">Minnesota (general rules)</option>
+                <option value="MS">Mississippi (general rules)</option>
+                <option value="MO">Missouri (general rules)</option>
+                <option value="MT">Montana (general rules)</option>
+                <option value="NE">Nebraska (general rules)</option>
+                <option value="NV">Nevada (general rules)</option>
+                <option value="NH">New Hampshire (general rules)</option>
+                <option value="NJ">New Jersey (general rules)</option>
+                <option value="NM">New Mexico (general rules)</option>
+                <option value="NY">New York</option>
+                <option value="NC">North Carolina</option>
+                <option value="ND">North Dakota (general rules)</option>
+                <option value="OH">Ohio (general rules)</option>
+                <option value="OK">Oklahoma</option>
+                <option value="OR">Oregon (general rules)</option>
+                <option value="PA">Pennsylvania (general rules)</option>
+                <option value="RI">Rhode Island (general rules)</option>
+                <option value="SC" selected>South Carolina</option>
+                <option value="SD">South Dakota (general rules)</option>
+                <option value="TN">Tennessee (general rules)</option>
+                <option value="TX">Texas (general rules)</option>
+                <option value="UT">Utah (general rules)</option>
+                <option value="VT">Vermont (general rules)</option>
+                <option value="VA">Virginia</option>
+                <option value="WA">Washington (general rules)</option>
+                <option value="WV">West Virginia (general rules)</option>
+                <option value="WI">Wisconsin</option>
+                <option value="WY">Wyoming (general rules)</option>
+              </select>
+            </div>
+            <div class="field field-limit">
+              <label for="stlInput">Card limit <span>(optional)</span></label>
+              <input id="stlInput" type="text" inputmode="decimal" placeholder="$2,500" autocomplete="off">
+            </div>
+          </div>
+          <p class="state-note" id="stateNote"></p>
+          <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Choose files to upload">
+            <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
+            <div class="line1">Drag files here or <u>browse</u></div>
+            <div class="line2">PDF, PNG or JPG &middot; up to {{MAX_PAGES}} pages</div>
+          </div>
+          <input type="file" id="fileInput" multiple accept="application/pdf,image/png,image/jpeg">
+          <ul id="fileList" class="files"></ul>
+          <div id="pickError" class="alert hidden" role="alert"></div>
+          <button id="runBtn" class="btn btn-primary btn-block" type="button" disabled>Run free review</button>
+          <div class="fine">Statement · receipts · limit-override approvals · MCC exceptions · certification</div>
+        </div>
+
+        <!-- working -->
+        <div id="workView" class="progress hidden" aria-live="polite">
+          <h2>Reviewing your packet</h2>
+          <ul class="steps" id="steps">
+            <li><span class="dot"></span>Classifying documents</li>
+            <li><span class="dot"></span>Reconciling receipts to statement activity</li>
+            <li><span class="dot"></span>Testing limits, merchant codes and approvals</li>
+            <li><span class="dot"></span>Calculating the compliance score</li>
+          </ul>
+          <div class="fine">Most reviews finish in 30 to 90 seconds. Please keep this page open.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- results -->
+  <section id="results" class="results hidden">
+    <div class="container">
+      <div class="results-head">
+        <div>
+          <h2>Review results</h2>
+          <div class="meta" id="resultsMeta"></div>
+        </div>
+        <div class="actions">
+          <button id="pdfBtn" class="btn btn-primary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>Download PDF report</button>
+          <button id="againBtn" class="btn btn-ghost" type="button">Review another packet</button>
+        </div>
+      </div>
+      <div id="pdfError" class="alert hidden" role="alert" style="margin:-6px 0 16px;"></div>
+      <div class="summary">
+        <div class="card score" id="scoreCard"></div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="card checklist" id="checklist"></div>
+      <div class="help-cta" id="helpCta">
+        <div>
+          <h3 id="helpTitle">Need help resolving these exceptions?</h3>
+          <p id="helpText">Our consultants can work through each finding with you, correct the packet and strengthen the controls behind it.</p>
+        </div>
+        <a class="btn btn-light" href="#contact" id="helpBtn" data-service="Reconciliation cleanup">Request a consultation</a>
+      </div>
+      <p class="disclaimer">This automated review supports, but does not replace, professional judgment. It is not an official audit determination. Verify each finding against the source documents and your agency's purchasing card policy.</p>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="container">
+      <h2 class="reveal">How it works</h2>
+      <p class="intro reveal">The AI is limited to reading the documents. Every compliance determination is made by fixed, rule-based tests, so identical packets always produce identical results.</p>
+      <div class="how">
+        <div class="card reveal"><div class="num">1</div><h3>Submit the packet</h3><p>Statement, receipts and supporting forms. Scans and phone photos are accepted, in any order.</p></div>
+        <div class="card reveal"><div class="num">2</div><h3>Document extraction</h3><p>Each document is identified, and its transactions, merchant category codes, receipt details and signatures are extracted.</p></div>
+        <div class="card reveal"><div class="num">3</div><h3>Rule-based testing</h3><p>The extracted facts are tested against the selected state's policy and reported line by line, with a downloadable PDF.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="checks">
+    <div class="container">
+      <h2 class="reveal">What we check</h2>
+      <p class="intro reveal">Nine control tests, calibrated to the policy of the state you select. Where a state delegates limits to individual agencies (marked "general rules"), a standard default is applied; enter your card's limit for a precise result.</p>
+      <div class="checks">
+        <div class="card reveal"><span class="code">A</span><h3>Supporting documentation</h3><p>Each statement transaction is supported by an itemized receipt.</p></div>
+        <div class="card reveal"><span class="code">E1</span><h3>Single transaction limit</h3><p>No purchase exceeds the applicable limit without documented approval.</p></div>
+        <div class="card reveal"><span class="code">E5</span><h3>Restricted lodging</h3><p>No lodging charges where state policy prohibits them on the card.</p></div>
+        <div class="card reveal"><span class="code">E10</span><h3>Restricted merchant codes</h3><p>No purchases from blocked MCCs without an approved exception.</p></div>
+        <div class="card reveal"><span class="code">F</span><h3>Split purchases</h3><p>No same-day, same-vendor charges that together exceed the limit.</p></div>
+        <div class="card reveal"><span class="code">H</span><h3>Cardholder certification</h3><p>Cardholder signature on the monthly certification.</p></div>
+        <div class="card reveal"><span class="code">I</span><h3>Approving official</h3><p>Supervisor or approver signature on the certification.</p></div>
+        <div class="card reveal"><span class="code">J</span><h3>Program administrator</h3><p>Liaison or coordinator sign-off where state policy requires it.</p></div>
+        <div class="card reveal"><span class="code">K</span><h3>Business purpose</h3><p>Each receipt documents the public purpose of the purchase.</p></div>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="section" id="services">
+    <div class="container">
+      <h2 class="reveal">Consulting services</h2>
+      <p class="intro reveal">The free review identifies exceptions. Our consultants help you resolve them and build a P-Card program that holds up under audit.</p>
+      <div class="svcs">
+        <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg></div>
+          <h3>P-Card program audits</h3><p>Independent review of cardholder activity, approvals and internal controls, with a written findings report.</p>
+          <a href="#contact" data-service="P-Card program audit">Discuss an audit <span>&rarr;</span></a></div>
+        <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></div>
+          <h3>Policy &amp; procedure writing</h3><p>Clear, compliant P-Card policies, limits and approval workflows tailored to your state's requirements.</p>
+          <a href="#contact" data-service="Policy and procedure writing">Update your policy <span>&rarr;</span></a></div>
+        <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg></div>
+          <h3>Cardholder &amp; approver training</h3><p>Practical sessions that cut repeat exceptions: limits, blocked merchants, documentation and sign-offs.</p>
+          <a href="#contact" data-service="Cardholder and approver training">Schedule training <span>&rarr;</span></a></div>
+        <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 4v5h-5"/></svg></div>
+          <h3>Reconciliation cleanup</h3><p>Hands-on help bringing overdue or deficient reconciliations current and ready for review.</p>
+          <a href="#contact" data-service="Reconciliation cleanup">Get it cleaned up <span>&rarr;</span></a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="contact">
+    <div class="container">
+      <div class="card contact reveal">
+        <div class="contact-side">
+          <h2>Talk to a P-Card consultant</h2>
+          <p>Tell us about your program and we'll respond within one business day.</p>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free initial consultation</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Guidance specific to your state's policy</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Practical fixes, not just findings</li>
+          </ul>
+          <p style="margin:0">Or email us directly:<br><a class="mail" href="mailto:pcardsolutions@outlook.com">pcardsolutions@outlook.com</a></p>
+        </div>
+        <form class="contact-form" id="contactForm" novalidate>
+          <div><label for="cName">Name</label><input id="cName" required autocomplete="name"></div>
+          <div><label for="cEmail">Work email</label><input id="cEmail" type="email" required autocomplete="email"></div>
+          <div><label for="cOrg">Organization</label><input id="cOrg" autocomplete="organization"></div>
+          <div><label for="cService">I'm interested in</label>
+            <select id="cService">
+              <option>General consultation</option>
+              <option>P-Card program audit</option>
+              <option>Policy and procedure writing</option>
+              <option>Cardholder and approver training</option>
+              <option>Reconciliation cleanup</option>
+            </select></div>
+          <div class="full"><label for="cMsg">How can we help?</label><textarea id="cMsg" placeholder="Program size, current challenges, deadlines..."></textarea></div>
+          <div id="formMsg" class="form-ok hidden"></div>
+          <button class="btn btn-primary" type="submit">Send inquiry</button>
+          <span class="note">Opens your email app with the message ready to send.</span>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="privacy">
+    <div class="container">
+      <div class="card privacy reveal">
+        <div class="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <div>
+          <h3>Your documents remain confidential</h3>
+          <p>Files are held in memory only for the duration of the review and discarded immediately afterward. Nothing is written to disk or retained on our servers, and no account links a review to you.</p>
+          <p>Documents are read by Anthropic's Claude over an encrypted connection. Anthropic does not use them to train its models.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container">
+    <div>&copy; <span id="year"></span> P-Card Solutions &middot; <a href="mailto:pcardsolutions@outlook.com">pcardsolutions@outlook.com</a></div>
+    <div class="legal">P-Card Solutions is an independent tool and is not affiliated with any state government. Results are an automated review, not an official audit determination.</div>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ICON_OK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>';
+const ICON_X = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
+$("year").textContent = new Date().getFullYear();
+
+let files = [], report = null, stepTimer = null;
+const GENERAL = { stl: 5000, source: "", basis: "General P-Card rules. "
+  + "Limits are set by each agency, so enter your card's limit if you know it." };
+const STATE_INFO = {
+  "AK": {"stl": 2500, "basis": "Alaska 2 AAC 12.400(a): state purchasing card procurements up to $2,500.", "source": "https://dot.alaska.gov/admsvc/pnp/local/dot-jnu_123165.pdf"},
+  "CA": {"stl": 2500, "basis": "California CAL-Card: agencies set limits; DGS reviews non-contract buys under $2,500; no travel on CAL-Card.", "source": "https://www.dgs.ca.gov/PD/Resources/SCM/TOC/19/19-02-4"},
+  "CO": {"stl": 5000, "basis": "Colorado OSC: procurement card for small purchases under $5,000.", "source": "https://osc.colorado.gov/financial-operations/commercial-card-program/commercial-card-matrix"},
+  "GA": {"stl": 1000, "basis": "Georgia Statewide P-Card Policy: $1,000 STL for unplanned point-of-sale purchases.", "source": "https://doas.ga.gov/assets/State%20Purchasing/PCard%20Marketplace%20Documents/Statewide%20Purchasing%20Card%20Policy_20230501.pdf"},
+  "HI": {"stl": 2500, "basis": "Hawaii SPO pCard program: required for purchases under $2,500; hotels blocked statewide.", "source": "https://spo.hawaii.gov/for-state-county-personnel/manual/pcard/"},
+  "NY": {"stl": 10000, "basis": "New York OSC Guide XI-A.4: single purchases of $10,000 or more need a PO with the PCard.", "source": "https://www.osc.ny.gov/state-agencies/gfo/chapter-xia/xi-a4-procurement-card-use"},
+  "NC": {"stl": 2500, "basis": "North Carolina 01 NCAC 05B .0301: $2,500 per transaction outside the state e-procurement system.", "source": "https://doa.nc.gov/media/15531/open"},
+  "OK": {"stl": 2500, "basis": "Oklahoma 74 O.S. 85.5: single purchase limit of $2,500.", "source": "https://oklahoma.gov/okdhs/library/policy/current/okdhs/chapter-2/subchapter-11/parts-5/controls-and-limits-for-purchase-card.html"},
+  "SC": {"stl": 2500, "basis": "South Carolina State P-Card Policy: $2,500 STL, higher only with approval.", "source": "https://procurement.sc.gov/files/State_P-Card_Policy_10-1-25_AC_9-25-25_0.pdf"},
+  "VA": {"stl": 10000, "basis": "Virginia CAPP Topic 20355 (SPCC): transaction limit up to $10,000.", "source": "https://doa.virginia.gov/reference/chargeCardAdmin"},
+  "WI": {"stl": 5000, "basis": "Wisconsin State P-Card Manual: $5,000 STL unless DOA approves more.", "source": "https://doa.wi.gov/DEO/PCMANUAL.pdf"}
+};
+const stateSel = $("stateSelect"), stlInput = $("stlInput");
+try {
+  const saved = localStorage.getItem("pcardState");
+  if (saved && stateSel.querySelector(`option[value="${saved}"]`)) stateSel.value = saved;
+} catch (_) {}
+function money0(n) { return "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
+function updateStateNote() {
+  const info = STATE_INFO[stateSel.value] || GENERAL;
+  stlInput.placeholder = money0(info.stl);
+  const custom = parseFloat(String(stlInput.value).replace(/[$,]/g, ""));
+  const limit = custom >= 1 ? money0(custom) + " (entered)" : money0(info.stl);
+  $("stateNote").innerHTML = `<b>Limit used: ${esc(limit)}.</b> ${esc(info.basis)}` +
+    (info.source ? ` <a href="${esc(info.source)}" target="_blank" rel="noopener">Policy</a>` : "");
+  try { localStorage.setItem("pcardState", stateSel.value); } catch (_) {}
+}
+stateSel.addEventListener("change", updateStateNote);
+stlInput.addEventListener("input", updateStateNote);
+updateStateNote();
+
+/* ---------- files ---------- */
+const dz = $("dropzone"), input = $("fileInput");
+dz.addEventListener("click", () => input.click());
+dz.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("drag"); addFiles(e.dataTransfer.files); });
+input.addEventListener("change", () => { addFiles(input.files); input.value = ""; });
+
+const OK_TYPES = ["application/pdf", "image/png", "image/jpeg"];
+function addFiles(list) {
+  hideError("pickError");
+  const skipped = [];
+  for (const f of list) (OK_TYPES.includes(f.type) ? files.push(f) : skipped.push(f.name));
+  if (skipped.length) showError("pickError", "Skipped " + skipped.join(", ") + ". Only PDF, PNG and JPG files are supported.");
+  renderFiles();
+}
+function sizeLabel(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB"; }
+function renderFiles() {
+  $("fileList").innerHTML = files.map((f, i) => `
+    <li><span class="ftype">${f.type === "application/pdf" ? "PDF" : "IMG"}</span>
+      <span class="fname" title="${esc(f.name)}">${esc(f.name)}</span>
+      <span class="fsize">${sizeLabel(f.size)}</span>
+      <button type="button" data-i="${i}" aria-label="Remove ${esc(f.name)}">${ICON_X}</button></li>`).join("");
+  $("fileList").querySelectorAll("button").forEach(b => b.onclick = () => { files.splice(+b.dataset.i, 1); renderFiles(); });
+  $("runBtn").disabled = files.length === 0;
+  $("runBtn").textContent = files.length ? `Run free review (${files.length} file${files.length === 1 ? "" : "s"})` : "Run free review";
+}
+function showError(id, msg) { $(id).textContent = msg; $(id).classList.remove("hidden"); }
+function hideError(id) { $(id).classList.add("hidden"); }
+
+/* ---------- progress ---------- */
+function startSteps() {
+  const items = [...$("steps").children];
+  items.forEach(li => { li.className = ""; li.querySelector(".dot").innerHTML = ""; });
+  let i = 0;
+  const advance = () => {
+    if (i > 0) { items[i - 1].className = "done"; items[i - 1].querySelector(".dot").innerHTML = ICON_OK; }
+    if (i < items.length) items[i].className = "active";
+    i++;
+  };
+  advance();
+  const delays = [7000, 12000, 14000];
+  const next = () => { if (i < items.length && delays.length) stepTimer = setTimeout(() => { advance(); next(); }, delays.shift()); };
+  next();
+}
+function stopSteps() { clearTimeout(stepTimer); }
+
+/* ---------- run ---------- */
+$("runBtn").onclick = async () => {
+  hideError("pickError");
+  $("pickView").classList.add("hidden"); $("workView").classList.remove("hidden");
+  startSteps();
+  try {
+    const form = new FormData();
+    for (const f of files) form.append("files", f, f.name);
+    form.append("state", stateSel.value);
+    form.append("stl", stlInput.value);
+    const resp = await fetch("/api/audit", { method: "POST", body: form });
+    let data = {};
+    try { data = await resp.json(); } catch (_) {}
+    if (!resp.ok) throw new Error(data.detail || "The review could not be completed. Please try again.");
+    report = data;
+    showResults(data);
+  } catch (err) {
+    $("workView").classList.add("hidden"); $("pickView").classList.remove("hidden");
+    showError("pickError", err.message === "Failed to fetch" ? "The connection was interrupted. Check your internet connection and try again." : err.message);
+  } finally {
+    stopSteps();
+  }
+};
+
+/* ---------- results ---------- */
+function showResults(r) {
+  const s = r.summary, failed = s.total - s.compliant_count;
+  const verdict = { pass: "Fully compliant", partial: "Exceptions noted", fail: "Material exceptions" }[s.tier] || "Exceptions noted";
+  const when = new Date(r.generated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const st = r.state || {};
+  const rulesLabel = st.name ? `${st.name} policy${st.specific ? "" : " (general rules)"} · limit ${money0(st.stl)}${st.custom_stl ? " (entered)" : ""}` : "";
+  $("resultsMeta").textContent = `${rulesLabel ? rulesLabel + " · " : ""}${r.files.length} file${r.files.length === 1 ? "" : "s"} · ${r.pages} page${r.pages === 1 ? "" : "s"} · ${when}`;
+
+  $("scoreCard").className = "card score tier-" + esc(s.tier);
+  $("scoreCard").innerHTML = `<div class="ring" style="--p:0"><span>0%</span></div>
+    <div><div class="label">Compliance score</div><div class="verdict">${verdict}</div></div>`;
+  $("stats").innerHTML = `
+    <div class="card stat good"><div class="n">${s.compliant_count}</div><div class="l">Tests passed</div></div>
+    <div class="card stat ${failed ? "bad" : ""}"><div class="n">${failed}</div><div class="l">Exceptions</div></div>
+    <div class="card stat"><div class="n">${s.total}</div><div class="l">Tests applied</div></div>`;
+
+  $("checklist").innerHTML = `<div class="row head"><div>Ref.</div><div>Control test</div><div>Result</div><div>Finding</div></div>` +
+    r.items.map(it => {
+      const ok = it.compliant === "Y";
+      return `<div class="row ${ok || it.compliant === "N/A" ? "" : "failed"}">
+        <div class="code">${esc(it.id)}</div>
+        <div class="chk"><div class="title">${esc(it.item)}</div><div class="crit">${esc(it.criteria)}</div></div>
+        <div class="res">${it.compliant === "N/A" ? '<span class="pill na">N/A</span>' : `<span class="pill ${ok ? "pass" : "fail"}">${ok ? ICON_OK + "Pass" : ICON_X + "Fail"}</span>`}</div>
+        <div class="find">${esc(it.notes)}</div>
+      </div>`;
+    }).join("");
+
+  lastSummary = { pct: s.pct, failed, state: st.name || "" };
+  if (failed) {
+    $("helpTitle").textContent = `Need help resolving ${failed === 1 ? "this exception" : "these " + failed + " exceptions"}?`;
+    $("helpText").textContent = "Our consultants can work through each finding with you, correct the packet and strengthen the controls behind it.";
+    $("helpBtn").textContent = "Request a consultation";
+  } else {
+    $("helpTitle").textContent = "Clean result. Want to keep it that way?";
+    $("helpText").textContent = "A program audit or cardholder training session helps every cardholder reconcile this cleanly, month after month.";
+    $("helpBtn").textContent = "Talk to a consultant";
+  }
+
+  hideError("pdfError");
+  $("results").classList.remove("hidden");
+  animateScore(Number(s.pct) || 0);
+  $("workView").classList.add("hidden"); $("pickView").classList.remove("hidden");
+  files = []; renderFiles();
+  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+$("againBtn").onclick = () => {
+  $("results").classList.add("hidden"); report = null;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+$("pdfBtn").onclick = async () => {
+  if (!report) return;
+  const btn = $("pdfBtn"), label = btn.innerHTML;
+  btn.disabled = true; btn.textContent = "Preparing report…";
+  hideError("pdfError");
+  try {
+    const resp = await fetch("/api/report.pdf", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ report_token: report.report_token }),
+    });
+    if (!resp.ok) { let d = {}; try { d = await resp.json(); } catch (_) {} throw new Error(d.detail || "The report could not be generated."); }
+    const url = URL.createObjectURL(await resp.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = "PCard_Audit_Report.pdf";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (err) {
+    showError("pdfError", err.message);
+  } finally {
+    btn.disabled = false; btn.innerHTML = label;
+  }
+};
+
+/* ---------- effects & contact funnel ---------- */
+let lastSummary = null;
+const CONTACT_EMAIL = "pcardsolutions@outlook.com";
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function animateScore(target) {
+  const ring = document.querySelector("#scoreCard .ring"), label = ring && ring.querySelector("span");
+  if (!ring) return;
+  if (reduceMotion) { ring.style.setProperty("--p", target); label.textContent = target + "%"; return; }
+  const start = performance.now(), dur = 1100;
+  const tick = now => {
+    const t = Math.min(1, (now - start) / dur), v = Math.round(target * (1 - Math.pow(1 - t, 3)));
+    ring.style.setProperty("--p", v); label.textContent = v + "%";
+    if (t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// sticky header shadow + reading progress
+const topbar = document.querySelector(".topbar"), bar = $("scrollBar");
+function onScroll() {
+  topbar.classList.toggle("scrolled", window.scrollY > 8);
+  const h = document.documentElement.scrollHeight - window.innerHeight;
+  bar.style.width = (h > 0 ? (window.scrollY / h) * 100 : 0) + "%";
+}
+window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+
+// reveal on scroll, staggered within each row
+if ("IntersectionObserver" in window && !reduceMotion) {
+  const io = new IntersectionObserver(entries => entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const sibs = [...e.target.parentElement.children].filter(c => c.classList.contains("reveal"));
+    e.target.style.transitionDelay = Math.min(sibs.indexOf(e.target), 6) * 70 + "ms";
+    e.target.classList.add("in"); io.unobserve(e.target);
+  }), { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+} else {
+  document.querySelectorAll(".reveal").forEach(el => el.classList.add("in"));
+}
+
+// highlight the nav link for the section in view
+const navLinks = [...document.querySelectorAll(".nav a:not(.nav-cta)")];
+if ("IntersectionObserver" in window) {
+  const spy = new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id));
+  }), { rootMargin: "-45% 0px -50% 0px" });
+  ["how", "checks", "services", "privacy"].forEach(id => $(id) && spy.observe($(id)));
+}
+
+// any link with data-service pre-selects that service in the form
+document.querySelectorAll("[data-service]").forEach(a => a.addEventListener("click", () => {
+  const sel = $("cService"), want = a.dataset.service;
+  if ([...sel.options].some(o => o.value === want)) sel.value = want;
+  if (a.id === "helpBtn" && lastSummary && !$("cMsg").value) {
+    $("cMsg").value = `I ran a free review${lastSummary.state ? " under " + lastSummary.state + " policy" : ""}: `
+      + `${lastSummary.pct}% compliant with ${lastSummary.failed} exception${lastSummary.failed === 1 ? "" : "s"}. `
+      + `I'd like help resolving ${lastSummary.failed === 1 ? "it" : "them"}.`;
+  }
+  setTimeout(() => $("cName").focus({ preventScroll: true }), 600);
+}));
+
+$("startBtn").addEventListener("click", () => setTimeout(() => stateSel.focus({ preventScroll: true }), 600));
+
+// contact form -> opens the visitor's email app with everything filled in
+$("contactForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("cName").value.trim(), email = $("cEmail").value.trim();
+  const msgBox = $("formMsg");
+  if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    msgBox.textContent = "Please enter your name and a valid email address.";
+    msgBox.style.background = "var(--red-soft)"; msgBox.style.color = "var(--red)";
+    msgBox.classList.remove("hidden"); return;
+  }
+  const service = $("cService").value, org = $("cOrg").value.trim();
+  const body = [`Name: ${name}`, `Email: ${email}`, org ? `Organization: ${org}` : "", `Interested in: ${service}`,
+    "", $("cMsg").value.trim()].filter((l, i) => l || i === 4).join("\n");
+  const subject = `Consultation request: ${service}${org ? " (" + org + ")" : ""}`;
+  window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  msgBox.textContent = `Your email app should open with the message ready. If it doesn't, email us at ${CONTACT_EMAIL}.`;
+  msgBox.style.background = ""; msgBox.style.color = "";
+  msgBox.classList.remove("hidden");
+});
+</script>
+</body>
+</html>
