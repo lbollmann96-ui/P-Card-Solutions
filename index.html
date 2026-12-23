@@ -4,10 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Free P-Card Compliance Audit | P-Card Solutions</title>
-<meta name="description" content="Upload a South Carolina P-Card reconciliation packet and get a free compliance checklist and PDF report in about a minute. No account needed.">
+<meta name="description" content="Upload a P-Card reconciliation packet and get a free compliance checklist and PDF report in about a minute. No account needed.">
 <link rel="icon" href="/static/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&display=swap">
 <link rel="stylesheet" href="/static/style.css">
+<style>
+.pill.na { background: #eef1f5; color: var(--muted); }
+
+/* state picker */
+.field-row { display: grid; grid-template-columns: 1fr 170px; align-items: end; gap: 10px; margin-bottom: 8px; }
+.field label { display: block; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--navy); margin-bottom: 5px; }
+.field label span { font-weight: 400; color: var(--faint); }
+.field select, .field input {
+  width: 100%; height: 42px; padding: 0 12px; border: 1px solid #c9d3e0; border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+}
+.field select:focus, .field input:focus { outline: 2px solid var(--blue-soft); border-color: var(--blue); }
+.state-note { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; line-height: 1.5; }
+.state-note b { color: var(--navy); font-weight: 600; }
+@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } }
+</style>
 </head>
 <body>
 
@@ -59,7 +75,7 @@
         <ul class="points">
           <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Free, no account needed</b><span>Up to {{PER_DAY}} audits a day.</span></div></li>
           <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Your documents are never stored</b><span>Files are read once and discarded.</span></div></li>
-          <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Built on South Carolina P-Card policy</b><span>Transaction limits, blocked MCCs, split purchases, signatures and more.</span></div></li>
+          <li><span class="check"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span><div><b>Rules for your state</b><span>Pick your state and the limits, blocked merchants and sign-offs follow its P-Card policy.</span></div></li>
         </ul>
       </div>
 
@@ -67,7 +83,69 @@
         <!-- choose files -->
         <div id="pickView">
           <h2>Upload your packet</h2>
-          <p class="hint">Add every document for the month, in any order.</p>
+          <p class="hint">Choose your state, then add every document for the month, in any order.</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="stateSelect">Your state</label>
+              <select id="stateSelect">
+                <option value="AL">Alabama (general rules)</option>
+                <option value="AK">Alaska</option>
+                <option value="AZ">Arizona (general rules)</option>
+                <option value="AR">Arkansas (general rules)</option>
+                <option value="CA">California</option>
+                <option value="CO">Colorado</option>
+                <option value="CT">Connecticut (general rules)</option>
+                <option value="DE">Delaware (general rules)</option>
+                <option value="FL">Florida (general rules)</option>
+                <option value="GA">Georgia</option>
+                <option value="HI">Hawaii</option>
+                <option value="ID">Idaho (general rules)</option>
+                <option value="IL">Illinois (general rules)</option>
+                <option value="IN">Indiana (general rules)</option>
+                <option value="IA">Iowa (general rules)</option>
+                <option value="KS">Kansas (general rules)</option>
+                <option value="KY">Kentucky (general rules)</option>
+                <option value="LA">Louisiana (general rules)</option>
+                <option value="ME">Maine (general rules)</option>
+                <option value="MD">Maryland (general rules)</option>
+                <option value="MA">Massachusetts (general rules)</option>
+                <option value="MI">Michigan (general rules)</option>
+                <option value="MN">Minnesota (general rules)</option>
+                <option value="MS">Mississippi (general rules)</option>
+                <option value="MO">Missouri (general rules)</option>
+                <option value="MT">Montana (general rules)</option>
+                <option value="NE">Nebraska (general rules)</option>
+                <option value="NV">Nevada (general rules)</option>
+                <option value="NH">New Hampshire (general rules)</option>
+                <option value="NJ">New Jersey (general rules)</option>
+                <option value="NM">New Mexico (general rules)</option>
+                <option value="NY">New York</option>
+                <option value="NC">North Carolina</option>
+                <option value="ND">North Dakota (general rules)</option>
+                <option value="OH">Ohio (general rules)</option>
+                <option value="OK">Oklahoma</option>
+                <option value="OR">Oregon (general rules)</option>
+                <option value="PA">Pennsylvania (general rules)</option>
+                <option value="RI">Rhode Island (general rules)</option>
+                <option value="SC" selected>South Carolina</option>
+                <option value="SD">South Dakota (general rules)</option>
+                <option value="TN">Tennessee (general rules)</option>
+                <option value="TX">Texas (general rules)</option>
+                <option value="UT">Utah (general rules)</option>
+                <option value="VT">Vermont (general rules)</option>
+                <option value="VA">Virginia</option>
+                <option value="WA">Washington (general rules)</option>
+                <option value="WV">West Virginia (general rules)</option>
+                <option value="WI">Wisconsin</option>
+                <option value="WY">Wyoming (general rules)</option>
+              </select>
+            </div>
+            <div class="field field-limit">
+              <label for="stlInput">Card limit <span>(optional)</span></label>
+              <input id="stlInput" type="text" inputmode="decimal" placeholder="$2,500" autocomplete="off">
+            </div>
+          </div>
+          <p class="state-note" id="stateNote"></p>
           <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Choose files to upload">
             <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
             <div class="line1">Drag files here or <u>browse</u></div>
@@ -133,16 +211,16 @@
   <section class="section" id="checks">
     <div class="container">
       <h2>What we check</h2>
-      <p class="intro">Nine checks drawn from the South Carolina State P-Card Policy.</p>
+      <p class="intro">Nine checks that adjust to the state you pick. Dollar limits, blocked merchant lists and required sign-offs come from that state's P-Card policy. States marked "general rules" set limits agency by agency, so enter your own card's limit for the most accurate result.</p>
       <div class="checks">
         <div class="card"><span class="code">A</span><h3>Documentation</h3><p>Every transaction has a matching, itemized receipt.</p></div>
-        <div class="card"><span class="code">E1</span><h3>Transaction limit</h3><p>Nothing over $2,500 without a signed STLO form.</p></div>
-        <div class="card"><span class="code">E5</span><h3>Restricted lodging</h3><p>No charges with a restricted-lodging MCC.</p></div>
+        <div class="card"><span class="code">E1</span><h3>Transaction limit</h3><p>Nothing over your state's limit without written approval.</p></div>
+        <div class="card"><span class="code">E5</span><h3>Restricted lodging</h3><p>No hotel charges in states that bar lodging on the P-Card.</p></div>
         <div class="card"><span class="code">E10</span><h3>Blocked MCCs</h3><p>No blocked merchant codes without an unblock request.</p></div>
-        <div class="card"><span class="code">F</span><h3>Split purchases</h3><p>No same-day, same-vendor charges that add up past $2,500.</p></div>
+        <div class="card"><span class="code">F</span><h3>Split purchases</h3><p>No same-day, same-vendor charges that add up past the limit.</p></div>
         <div class="card"><span class="code">H</span><h3>Cardholder signature</h3><p>Signed on the Monthly Certification Form.</p></div>
         <div class="card"><span class="code">I</span><h3>Approver signature</h3><p>Supervisor or approver signed the certification.</p></div>
-        <div class="card"><span class="code">J</span><h3>Liaison signature</h3><p>P-Card liaison signed the certification.</p></div>
+        <div class="card"><span class="code">J</span><h3>Third sign-off</h3><p>Liaison or coordinator signature where the state requires one.</p></div>
         <div class="card"><span class="code">K</span><h3>Business purpose</h3><p>Each receipt explains why the purchase was made.</p></div>
       </div>
     </div>
@@ -165,7 +243,7 @@
 <footer>
   <div class="container">
     <div>&copy; <span id="year"></span> P-Card Solutions</div>
-    <div class="legal">P-Card Solutions is an independent tool and is not affiliated with the State of South Carolina. Results are an automated review and are not an official audit determination.</div>
+    <div class="legal">P-Card Solutions is an independent tool and is not affiliated with any state government. Results are an automated review and are not an official audit determination.</div>
   </div>
 </footer>
 
@@ -177,6 +255,39 @@ const ICON_X = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strok
 $("year").textContent = new Date().getFullYear();
 
 let files = [], report = null, stepTimer = null;
+const GENERAL = { stl: 5000, source: "", basis: "General P-Card rules. "
+  + "Limits are set by each agency, so enter your card's limit if you know it." };
+const STATE_INFO = {
+  "AK": {"stl": 2500, "basis": "Alaska 2 AAC 12.400(a): state purchasing card procurements up to $2,500.", "source": "https://dot.alaska.gov/admsvc/pnp/local/dot-jnu_123165.pdf"},
+  "CA": {"stl": 2500, "basis": "California CAL-Card: agencies set limits; DGS reviews non-contract buys under $2,500; no travel on CAL-Card.", "source": "https://www.dgs.ca.gov/PD/Resources/SCM/TOC/19/19-02-4"},
+  "CO": {"stl": 5000, "basis": "Colorado OSC: procurement card for small purchases under $5,000.", "source": "https://osc.colorado.gov/financial-operations/commercial-card-program/commercial-card-matrix"},
+  "GA": {"stl": 1000, "basis": "Georgia Statewide P-Card Policy: $1,000 STL for unplanned point-of-sale purchases.", "source": "https://doas.ga.gov/assets/State%20Purchasing/PCard%20Marketplace%20Documents/Statewide%20Purchasing%20Card%20Policy_20230501.pdf"},
+  "HI": {"stl": 2500, "basis": "Hawaii SPO pCard program: required for purchases under $2,500; hotels blocked statewide.", "source": "https://spo.hawaii.gov/for-state-county-personnel/manual/pcard/"},
+  "NY": {"stl": 10000, "basis": "New York OSC Guide XI-A.4: single purchases of $10,000 or more need a PO with the PCard.", "source": "https://www.osc.ny.gov/state-agencies/gfo/chapter-xia/xi-a4-procurement-card-use"},
+  "NC": {"stl": 2500, "basis": "North Carolina 01 NCAC 05B .0301: $2,500 per transaction outside the state e-procurement system.", "source": "https://doa.nc.gov/media/15531/open"},
+  "OK": {"stl": 2500, "basis": "Oklahoma 74 O.S. 85.5: single purchase limit of $2,500.", "source": "https://oklahoma.gov/okdhs/library/policy/current/okdhs/chapter-2/subchapter-11/parts-5/controls-and-limits-for-purchase-card.html"},
+  "SC": {"stl": 2500, "basis": "South Carolina State P-Card Policy: $2,500 STL, higher only with approval.", "source": "https://procurement.sc.gov/files/State_P-Card_Policy_10-1-25_AC_9-25-25_0.pdf"},
+  "VA": {"stl": 10000, "basis": "Virginia CAPP Topic 20355 (SPCC): transaction limit up to $10,000.", "source": "https://doa.virginia.gov/reference/chargeCardAdmin"},
+  "WI": {"stl": 5000, "basis": "Wisconsin State P-Card Manual: $5,000 STL unless DOA approves more.", "source": "https://doa.wi.gov/DEO/PCMANUAL.pdf"}
+};
+const stateSel = $("stateSelect"), stlInput = $("stlInput");
+try {
+  const saved = localStorage.getItem("pcardState");
+  if (saved && stateSel.querySelector(`option[value="${saved}"]`)) stateSel.value = saved;
+} catch (_) {}
+function money0(n) { return "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
+function updateStateNote() {
+  const info = STATE_INFO[stateSel.value] || GENERAL;
+  stlInput.placeholder = money0(info.stl);
+  const custom = parseFloat(String(stlInput.value).replace(/[$,]/g, ""));
+  const limit = custom >= 1 ? money0(custom) + " (your entry)" : money0(info.stl);
+  $("stateNote").innerHTML = `<b>Limit used: ${esc(limit)}.</b> ${esc(info.basis)}` +
+    (info.source ? ` <a href="${esc(info.source)}" target="_blank" rel="noopener">Policy</a>` : "");
+  try { localStorage.setItem("pcardState", stateSel.value); } catch (_) {}
+}
+stateSel.addEventListener("change", updateStateNote);
+stlInput.addEventListener("input", updateStateNote);
+updateStateNote();
 
 /* ---------- files ---------- */
 const dz = $("dropzone"), input = $("fileInput");
@@ -234,6 +345,8 @@ $("runBtn").onclick = async () => {
   try {
     const form = new FormData();
     for (const f of files) form.append("files", f, f.name);
+    form.append("state", stateSel.value);
+    form.append("stl", stlInput.value);
     const resp = await fetch("/api/audit", { method: "POST", body: form });
     let data = {};
     try { data = await resp.json(); } catch (_) {}
@@ -253,7 +366,9 @@ function showResults(r) {
   const s = r.summary, failed = s.total - s.compliant_count;
   const verdict = { pass: "Fully compliant", partial: "Needs attention", fail: "Significant issues" }[s.tier] || "Needs attention";
   const when = new Date(r.generated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  $("resultsMeta").textContent = `${r.files.length} file${r.files.length === 1 ? "" : "s"} · ${r.pages} page${r.pages === 1 ? "" : "s"} · ${when}`;
+  const st = r.state || {};
+  const rulesLabel = st.name ? `${st.name} rules${st.specific ? "" : " (general)"} · limit ${money0(st.stl)}${st.custom_stl ? " (your entry)" : ""}` : "";
+  $("resultsMeta").textContent = `${rulesLabel ? rulesLabel + " · " : ""}${r.files.length} file${r.files.length === 1 ? "" : "s"} · ${r.pages} page${r.pages === 1 ? "" : "s"} · ${when}`;
 
   $("scoreCard").className = "card score tier-" + esc(s.tier);
   $("scoreCard").innerHTML = `<div class="ring" style="--p:${Number(s.pct) || 0}"><span>${esc(s.pct)}%</span></div>
@@ -266,10 +381,10 @@ function showResults(r) {
   $("checklist").innerHTML = `<div class="row head"><div>Item</div><div>Check</div><div>Result</div><div>Findings</div></div>` +
     r.items.map(it => {
       const ok = it.compliant === "Y";
-      return `<div class="row ${ok ? "" : "failed"}">
+      return `<div class="row ${ok || it.compliant === "N/A" ? "" : "failed"}">
         <div class="code">${esc(it.id)}</div>
         <div class="chk"><div class="title">${esc(it.item)}</div><div class="crit">${esc(it.criteria)}</div></div>
-        <div class="res"><span class="pill ${ok ? "pass" : "fail"}">${ok ? ICON_OK + "Pass" : ICON_X + "Fail"}</span></div>
+        <div class="res">${it.compliant === "N/A" ? '<span class="pill na">N/A</span>' : `<span class="pill ${ok ? "pass" : "fail"}">${ok ? ICON_OK + "Pass" : ICON_X + "Fail"}</span>`}</div>
         <div class="find">${esc(it.notes)}</div>
       </div>`;
     }).join("");
