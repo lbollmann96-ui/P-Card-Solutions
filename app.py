@@ -734,7 +734,8 @@ async def audit_pdf(request):
         async with pdf_slots:
             # Building the PDF is slow-ish CPU work; keep it off the event loop.
             await asyncio.to_thread(render_report_pdf, data["items"], data["summary"], out_path,
-                                    files=data.get("files", []), generated=data.get("generated"))
+                                    files=data.get("files", []), generated=data.get("generated"),
+                                    state=data.get("state"), pages=data.get("pages"))
     except Exception as e:
         out_path.unlink(missing_ok=True)
         print("PDF generation failed:", e)
