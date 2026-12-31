@@ -15,7 +15,7 @@ Data handling:
     written to disk. Nothing about an audit is stored on the server.
 
 Cost protection (it's free, but each audit costs us API credit):
-  - AUDITS_PER_VISITOR_PER_DAY  default 5
+  - FREE_REVIEWS_PER_VISITOR    default 3 (in total, not per day)
   - DAILY_AUDIT_LIMIT           default 100 (whole site, per UTC day)
   - MAX_PAGES                   default 40 per audit
   - MAX_UPLOAD_MB               default 25 per audit
@@ -507,7 +507,8 @@ def _env_int(name, default):
         return default
 
 
-PER_VISITOR_PER_DAY = _env_int("AUDITS_PER_VISITOR_PER_DAY", 5)
+FREE_REVIEWS = _env_int("FREE_REVIEWS_PER_VISITOR", 3)
+PER_VISITOR_PER_DAY = FREE_REVIEWS  # kept so older templates still fill in
 DAILY_AUDIT_LIMIT = _env_int("DAILY_AUDIT_LIMIT", 100)
 MAX_PAGES = _env_int("MAX_PAGES", 40)
 MAX_UPLOAD_BYTES = _env_int("MAX_UPLOAD_MB", 25) * 1024 * 1024
@@ -561,8 +562,12 @@ Rules:
 # Usage limits (in memory; they reset if the server restarts)
 # --------------------------------------------------------------------------
 
-_visitor_hits = defaultdict(deque)  # visitor -> timestamps of audits in the last 24h
+_ip_uses = defaultdict(int)  # visitor address -> reviews used (lifetime of this server)
 _site_day = {"day": None, "count": 0}
+REVIEW_COOKIE = "pcs_reviews"
+_review_signer = URLSafeTimedSerializer(SECRET_KEY, salt="pcard-reviews")
+LIMIT_MSG = ("You've used all {n} complimentary reviews. For ongoing reviews of your "
+             "program, book a consultation or explore our training library.")
 
 
 def visitor_id(request):
@@ -574,25 +579,45 @@ def visitor_id(request):
     return request.client.host if request.client else "unknown"
 
 
-def check_limits(vid):
-    """Returns an error message if this audit would go over a limit, else None."""
-    now = time.time()
-    hits = _visitor_hits[vid]
-    while hits and now - hits[0] > 86400:
-        hits.popleft()
+def reviews_used(request):
+    """Reviews this visitor has used: the higher of their browser's signed
+    counter (survives server restarts) and their address (survives clearing
+    cookies)."""
+    from_cookie = 0
+    raw = request.cookies.get(REVIEW_COOKIE)
+    if raw:
+        try:
+            from_cookie = int(_review_signer.loads(raw, max_age=400 * 86400))
+        except (BadSignature, ValueError, TypeError):
+            from_cookie = 0
+    return max(from_cookie, _ip_uses.get(visitor_id(request), 0))
+
+
+def reviews_left(request):
+    return max(0, FREE_REVIEWS - reviews_used(request))
+
+
+def check_limits(request):
+    """Returns an error message if this review would go over a limit, else None."""
     today = datetime.now(timezone.utc).date()
     if _site_day["day"] != today:
         _site_day.update(day=today, count=0)
-    if len(hits) >= PER_VISITOR_PER_DAY:
-        return f"You've reached the free limit of {PER_VISITOR_PER_DAY} audits per day. Please try again tomorrow."
+    if reviews_used(request) >= FREE_REVIEWS:
+        return LIMIT_MSG.format(n=FREE_REVIEWS)
     if _site_day["count"] >= DAILY_AUDIT_LIMIT:
-        return "The free audit tool has reached today's limit. Please try again tomorrow."
+        return "The review tool has reached today's capacity. Please try again tomorrow."
     return None
 
 
-def record_use(vid):
-    _visitor_hits[vid].append(time.time())
+def record_use(request, response):
+    used = reviews_used(request) + 1
+    vid = visitor_id(request)
+    _ip_uses[vid] = max(_ip_uses.get(vid, 0), used)
     _site_day["count"] += 1
+    response.set_cookie(REVIEW_COOKIE, _review_signer.dumps(used), max_age=400 * 86400,
+                        httponly=True, samesite="lax", path="/",
+                        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https")
+    return max(0, FREE_REVIEWS - used)
 
 
 # --------------------------------------------------------------------------
@@ -680,10 +705,9 @@ async def call_claude(content):
 
 
 async def audit(request):
-    vid = visitor_id(request)
-    limit_msg = check_limits(vid)
+    limit_msg = check_limits(request)
     if limit_msg:
-        return err(429, limit_msg)
+        return JSONResponse({"detail": limit_msg, "limit": reviews_left(request) == 0}, status_code=429)
     try:
         files, pages, rules = await read_uploads(request)
     except ValueError as e:
@@ -698,7 +722,7 @@ async def audit(request):
         content.append({"type": kind, "source": {"type": "base64", "media_type": mime, "data": b64}})
     del files  # drop document bytes as soon as possible
 
-    record_use(vid)  # counts once the request is valid, even if the AI call fails
+    _site_day["count"] += 1  # site-wide AI spend cap counts every attempt
     try:
         async with audit_slots:
             extraction = await call_claude(content)
@@ -718,8 +742,11 @@ async def audit(request):
              "basis": rules["basis"], "source": rules["source"]}
     token = signer.dumps({"items": items, "summary": summary, "files": file_names, "pages": pages,
                           "generated": generated, "state": state})
-    return JSONResponse({"items": items, "summary": summary, "files": file_names, "pages": pages,
+    resp = JSONResponse({"items": items, "summary": summary, "files": file_names, "pages": pages,
                          "generated": generated, "state": state, "report_token": token})
+    _site_day["count"] -= 1  # record_use adds it back, so a review counts once
+    resp.headers["x-reviews-left"] = str(record_use(request, resp))
+    return resp
 
 
 async def audit_pdf(request):
@@ -758,10 +785,12 @@ async def index(request):
         for code, label in state_options())
     html = (p.read_text()
             .replace("{{MAX_PAGES}}", str(MAX_PAGES))
-            .replace("{{PER_DAY}}", str(PER_VISITOR_PER_DAY))
+            .replace("{{PER_DAY}}", str(FREE_REVIEWS))
+            .replace("{{FREE_REVIEWS}}", str(FREE_REVIEWS))
+            .replace("{{REVIEWS_LEFT}}", str(reviews_left(request)))
             .replace("{{STATE_OPTIONS}}", options)
             .replace("{{STATE_INFO}}", _state_info_json()))
-    return HTMLResponse(html)
+    return HTMLResponse(html, headers={"cache-control": "no-store"})
 
 
 def _state_info_json():
@@ -792,7 +821,7 @@ async def health(request):
         "secret_key_configured": bool(os.environ.get("SECRET_KEY")),
         "audits_today": _site_day["count"] if _site_day["day"] == datetime.now(timezone.utc).date() else 0,
         "daily_audit_limit": DAILY_AUDIT_LIMIT,
-        "per_visitor_per_day": PER_VISITOR_PER_DAY,
+        "free_reviews_per_visitor": FREE_REVIEWS,
         "training_library": bool(TRAINING_ROUTES),
         "stripe_configured": stripe_ready(),
     })
