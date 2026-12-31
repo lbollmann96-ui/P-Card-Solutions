@@ -1,804 +1,508 @@
 """
-P-Card Solutions - Free P-Card Compliance Audit Tool
+Members-only P-Card compliance training library.
 
-How it works:
-  - Anyone can upload a reconciliation packet. No account needed.
-  - Claude reads the documents and extracts facts as JSON (no compliance
-    judgment - see SYSTEM_PROMPT). the rules below then score those facts with
-    plain, deterministic rules.
-  - The results come back with a signed token. The PDF download sends that
-    token back, so the report is built from the exact results the server
-    produced (no second AI call, and nobody can forge a passing report).
+How it works (no database needed):
+  - Visitors see the course list, but the video links are only ever
+    sent to the browser of a signed-in member with an active plan.
+  - Subscribing: the visitor enters an email + password, then pays on
+    Stripe's own checkout page ($75/month or $500/year by default).
+  - Member logins are stored on the Stripe customer record (the
+    password is stored only as a salted hash), so nothing is lost
+    when Render restarts or redeploys.
+  - Access is checked against Stripe: if a member cancels or a renewal
+    fails, the videos lock again automatically.
+  - Members manage billing (change card, cancel, switch plan) in
+    Stripe's customer portal via the "Manage subscription" button.
 
-Data handling:
-  - Uploaded documents live only in memory for one request and are never
-    written to disk. Nothing about an audit is stored on the server.
+Environment variables (Render -> Environment):
+  STRIPE_SECRET_KEY       required to take payments (sk_test_... or sk_live_...)
+  SECRET_KEY              already set for the audit tool; also signs logins
+  TRAINING_MONTHLY_PRICE  optional, whole dollars, default 75
+  TRAINING_YEARLY_PRICE   optional, whole dollars, default 500
 
-Cost protection (it's free, but each audit costs us API credit):
-  - AUDITS_PER_VISITOR_PER_DAY  default 5
-  - DAILY_AUDIT_LIMIT           default 100 (whole site, per UTC day)
-  - MAX_PAGES                   default 40 per audit
-  - MAX_UPLOAD_MB               default 25 per audit
-
-Other environment variables (Render -> Environment):
-  ANTHROPIC_API_KEY  required
-  SECRET_KEY         required - any long random string (signs report tokens)
-  ANTHROPIC_MODEL    default claude-sonnet-4-6
+To add real videos: put each lesson's embed link in "embed" below
+(for example a Vimeo link like https://player.vimeo.com/video/123456789),
+or upload a videos.json file with the same structure as COURSES.
 """
-import asyncio
-import base64
-import io
+import hashlib
+import hmac
+import html
 import json
 import os
-import re
 import secrets
-import tempfile
 import time
-import uuid
 from collections import defaultdict, deque
-from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 from itsdangerous import BadSignature, URLSafeTimedSerializer
-from pypdf import PdfReader
-from starlette.applications import Starlette
-from starlette.background import BackgroundTask
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from starlette.responses import (HTMLResponse, JSONResponse,
+                                 PlainTextResponse, RedirectResponse)
 from starlette.routing import Route
 
-from render_pdf import render_report_pdf, find_asset
-
-# ==========================================================================
-# Scoring rules (built in, so no separate scoring.py is needed)
-# ==========================================================================
-
-_MCC_PATH = Path(__file__).parent / "mcc_lookup.json"
-with open(_MCC_PATH) as f:
-    MCC_DATA = json.load(f)
-
-# Merchant codes that state P-Card programs commonly block
-# (cash, quasi-cash, gambling, alcohol, personal services, fines).
-COMMON_BLOCKED = {
-    "4829": "Wire transfers / money orders",
-    "5813": "Bars and taverns",
-    "5921": "Package stores - beer, wine, liquor",
-    "5933": "Pawn shops",
-    "5993": "Cigar stores",
-    "6010": "Cash disbursement - financial institution",
-    "6011": "ATM cash withdrawal",
-    "6012": "Financial institution - merchandise",
-    "6051": "Quasi-cash - foreign currency, money orders",
-    "6211": "Securities brokers",
-    "6540": "Stored value card load",
-    "7012": "Timeshares",
-    "7273": "Dating and escort services",
-    "7297": "Massage parlors",
-    "7800": "Government-owned lotteries",
-    "7801": "Online gambling",
-    "7802": "Horse / dog racing",
-    "7995": "Betting and gambling",
-    "9211": "Court costs",
-    "9222": "Fines",
-    "9223": "Bail and bond payments",
-    "9311": "Tax payments",
-}
-
-# --------------------------------------------------------------------------
-# State rules
-#   stl            single transaction limit used for checks E1 and F
-#   override       what counts as approval to go over the limit
-#   lodging        True if the state bars lodging on the P-Card (E5)
-#   mcc            "sc" = South Carolina's own blocked list, else common
-#   liaison        name of a third required sign-off, or None
-#   basis          one line on where the rules come from
-#   source         link to the policy ("" for general rules)
-# --------------------------------------------------------------------------
-
-GENERAL = {
-    "stl": 5000,
-    "override": "written approval to exceed the limit",
-    "lodging": False,
-    "mcc": "common",
-    "liaison": None,
-    "basis": "General P-Card rules. Limits are set by each agency, "
-             "so enter your card's limit if you know it.",
-    "source": "",
-}
-
-_SPECIFIC = {
-    "SC": {
-        "stl": 2500,
-        "override": "a signed STLO form",
-        "lodging": True,
-        "mcc": "sc",
-        "liaison": "Liaison",
-        "basis": "South Carolina State P-Card Policy: $2,500 STL, "
-                 "higher only with approval.",
-        "source": "https://procurement.sc.gov/files/"
-                  "State_P-Card_Policy_10-1-25_AC_9-25-25_0.pdf",
-    },
-    "AK": {
-        "stl": 2500,
-        "basis": "Alaska 2 AAC 12.400(a): state purchasing card "
-                 "procurements up to $2,500.",
-        "source": "https://dot.alaska.gov/admsvc/pnp/local/"
-                  "dot-jnu_123165.pdf",
-    },
-    "CA": {
-        "stl": 2500,
-        "lodging": True,
-        "basis": "California CAL-Card: agencies set limits; DGS reviews "
-                 "non-contract buys under $2,500; no travel on CAL-Card.",
-        "source": "https://www.dgs.ca.gov/PD/Resources/SCM/TOC/19/"
-                  "19-02-4",
-    },
-    "CO": {
-        "stl": 5000,
-        "basis": "Colorado OSC: procurement card for small purchases "
-                 "under $5,000.",
-        "source": "https://osc.colorado.gov/financial-operations/"
-                  "commercial-card-program/commercial-card-matrix",
-    },
-    "GA": {
-        "stl": 1000,
-        "basis": "Georgia Statewide P-Card Policy: $1,000 STL for "
-                 "unplanned point-of-sale purchases.",
-        "source": "https://doas.ga.gov/assets/State%20Purchasing/"
-                  "PCard%20Marketplace%20Documents/"
-                  "Statewide%20Purchasing%20Card%20Policy_20230501.pdf",
-    },
-    "HI": {
-        "stl": 2500,
-        "lodging": True,
-        "basis": "Hawaii SPO pCard program: required for purchases "
-                 "under $2,500; hotels blocked statewide.",
-        "source": "https://spo.hawaii.gov/for-state-county-personnel/"
-                  "manual/pcard/",
-    },
-    "NC": {
-        "stl": 2500,
-        "basis": "North Carolina 01 NCAC 05B .0301: $2,500 per "
-                 "transaction outside the state e-procurement system.",
-        "source": "https://doa.nc.gov/media/15531/open",
-    },
-    "NY": {
-        "stl": 10000,
-        "override": "a purchase order",
-        "basis": "New York OSC Guide XI-A.4: single purchases of "
-                 "$10,000 or more need a PO with the PCard.",
-        "source": "https://www.osc.ny.gov/state-agencies/gfo/"
-                  "chapter-xia/xi-a4-procurement-card-use",
-    },
-    "OK": {
-        "stl": 2500,
-        "basis": "Oklahoma 74 O.S. 85.5: single purchase limit of "
-                 "$2,500.",
-        "source": "https://oklahoma.gov/okdhs/library/policy/current/"
-                  "okdhs/chapter-2/subchapter-11/parts-5/"
-                  "controls-and-limits-for-purchase-card.html",
-    },
-    "VA": {
-        "stl": 10000,
-        "basis": "Virginia CAPP Topic 20355 (SPCC): transaction limit "
-                 "up to $10,000.",
-        "source": "https://doa.virginia.gov/reference/chargeCardAdmin",
-    },
-    "WI": {
-        "stl": 5000,
-        "override": "prior approval from the State Bureau of Procurement",
-        "basis": "Wisconsin State P-Card Manual: $5,000 STL unless DOA "
-                 "approves more.",
-        "source": "https://doa.wi.gov/DEO/PCMANUAL.pdf",
-    },
-}
-
-STATE_NAMES = {
-    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona",
-    "AR": "Arkansas", "CA": "California", "CO": "Colorado",
-    "CT": "Connecticut", "DE": "Delaware", "FL": "Florida",
-    "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho",
-    "IL": "Illinois", "IN": "Indiana", "IA": "Iowa",
-    "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
-    "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts",
-    "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi",
-    "MO": "Missouri", "MT": "Montana", "NE": "Nebraska",
-    "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey",
-    "NM": "New Mexico", "NY": "New York", "NC": "North Carolina",
-    "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
-    "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island",
-    "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee",
-    "TX": "Texas", "UT": "Utah", "VT": "Vermont",
-    "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
-    "WI": "Wisconsin", "WY": "Wyoming",
-}
-
-
-def get_rules(code, custom_stl=None):
-    """Rules for a state code, with an optional user-entered limit."""
-    code = (code or "SC").upper()
-    if code not in STATE_NAMES:
-        code = "SC"
-    rules = dict(GENERAL)
-    rules.update(_SPECIFIC.get(code, {}))
-    rules["code"] = code
-    rules["name"] = STATE_NAMES[code]
-    rules["specific"] = code in _SPECIFIC
-    if custom_stl:
-        rules["stl"] = float(custom_stl)
-        rules["custom_stl"] = True
-    return rules
-
-
-def state_options():
-    """(code, label) pairs for the dropdown, alphabetical by name."""
-    out = []
-    for code, name in sorted(STATE_NAMES.items(), key=lambda x: x[1]):
-        tag = "" if code in _SPECIFIC else " (general rules)"
-        out.append((code, name + tag))
-    return out
-
-
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
-
-def mcc_lookup(mcc):
-    """Look up an MCC on every list independently (a code can be on
-    more than one list at once)."""
-    code = re.sub(r"\D", "", str(mcc or ""))
-    code = code.zfill(4)[-4:] if code else ""
-    return {
-        "code": code,
-        "blocked": MCC_DATA.get("blocked", {}).get(code),
-        "restricted_lodging":
-            MCC_DATA.get("restricted_lodging", {}).get(code),
-        "unblocked": MCC_DATA.get("unblocked", {}).get(code),
-        "common_blocked": COMMON_BLOCKED.get(code),
-    }
-
-
-def normalize_vendor(name):
-    name = (name or "").upper()
-    name = re.sub(r"[^A-Z ]", "", name)
-    return re.sub(r"\s+", " ", name).strip()
-
-
-def detect_split_transactions(transactions, stl):
-    groups = {}
-    for t in transactions:
-        key = (t.get("date"), normalize_vendor(t.get("vendor")))
-        groups.setdefault(key, []).append(t)
-    flagged = []
-    for (date, _vendor), items in groups.items():
-        if len(items) < 2:
-            continue
-        total = sum(i.get("amount", 0) for i in items)
-        if total > stl:
-            flagged.append({
-                "date": date,
-                "vendor": items[0].get("vendor"),
-                "count": len(items),
-                "total": total,
-            })
-    return flagged
-
-
-def money(n):
-    return f"${float(n):,.2f}"
-
-
-def limit_text(n):
-    n = float(n)
-    return f"${n:,.0f}" if n == int(n) else f"${n:,.2f}"
-
-
-def _txn(t):
-    return f"{t.get('vendor')} {money(t.get('amount', 0))}"
-
-
-# --------------------------------------------------------------------------
-# Scoring
-# --------------------------------------------------------------------------
-
-def score_audit(extraction, rules=None):
-    rules = rules or get_rules("SC")
-    stl = float(rules["stl"])
-    lim = limit_text(stl)
-    override = rules["override"]
-    state = rules["name"]
-
-    docs = extraction.get("documents_present") or {}
-    transactions = extraction.get("transactions") or []
-    receipts = extraction.get("receipts") or []
-    signatures = extraction.get("signatures") or {}
-
-    if not docs.get("statement") or len(transactions) == 0:
-        return [{
-            "id": "ERROR", "item": "Unable to audit", "criteria": "",
-            "compliant": "N",
-            "notes": "No bank statement was found in the uploaded packet.",
-        }]
-
-    items = []
-
-    # A - Documentation
-    matched = {r.get("matched_transaction_id") for r in receipts}
-    unmatched = [t for t in transactions if t.get("id") not in matched]
-    if not unmatched:
-        note = (f"All {len(transactions)} statement transaction(s) "
-                "are matched to a receipt.")
-    else:
-        note = "Missing receipt for: " + "; ".join(
-            f"{_txn(t)} ({t.get('date')})" for t in unmatched)
-    items.append({
-        "id": "A", "item": "Documentation",
-        "criteria": "Every statement transaction has a matching, "
-                    "itemized receipt in the packet.",
-        "compliant": "Y" if not unmatched else "N",
-        "notes": note,
-    })
-
-    # E1 - Single transaction limit
-    over = [t for t in transactions if t.get("amount", 0) > stl]
-    approved = bool(docs.get("stlo_form"))
-    if not over:
-        note = f"No transaction exceeds the {lim} limit."
-    elif approved:
-        note = (f"{len(over)} transaction(s) exceed {lim} "
-                f"(e.g. {_txn(over[0])}), but {override} "
-                "is in the packet.")
-    else:
-        note = (f"{len(over)} transaction(s) exceed {lim} "
-                f"(e.g. {_txn(over[0])}) and {override} "
-                "was not found.")
-    items.append({
-        "id": "E1", "item": "Exceeds Transaction Limit",
-        "criteria": f"No single transaction over {lim} ({state}) "
-                    f"unless {override} is in the packet.",
-        "compliant": "Y" if (not over or approved) else "N",
-        "notes": note,
-    })
-
-    lookups = [(t, mcc_lookup(t.get("mcc"))) for t in transactions]
-
-    # E5 - Restricted lodging (only where the state bars it)
-    if rules["lodging"]:
-        hits = [(t, lk) for t, lk in lookups if lk["restricted_lodging"]]
-        if not hits:
-            note = "No transaction MCC matched the restricted-lodging list."
-        else:
-            note = "; ".join(
-                f"{_txn(t)} (MCC {lk['code']} - {lk['restricted_lodging']})"
-                for t, lk in hits)
-        items.append({
-            "id": "E5", "item": "Restricted Lodging",
-            "criteria": f"No lodging charges on the P-Card ({state}).",
-            "compliant": "Y" if not hits else "N",
-            "notes": note,
-        })
-    else:
-        items.append({
-            "id": "E5", "item": "Restricted Lodging",
-            "criteria": f"{state} does not bar lodging on the P-Card "
-                        "statewide.",
-            "compliant": "N/A",
-            "notes": "Not scored for this state. Check your agency's "
-                     "travel rules.",
-        })
-
-    # E10 - Blocked merchant codes
-    key = "blocked" if rules["mcc"] == "sc" else "common_blocked"
-    hits = [(t, lk) for t, lk in lookups if lk[key]]
-    excused = bool(docs.get("unblock_email"))
-    if rules["mcc"] == "sc":
-        list_name = "South Carolina blocked MCC list"
-        excuse = "an Unblock Request email"
-    else:
-        list_name = "commonly blocked MCC list"
-        excuse = "a written exception"
-    if not hits:
-        note = f"No transaction MCC matched the {list_name}."
-    else:
-        note = "; ".join(f"{_txn(t)} (MCC {lk['code']} - {lk[key]})"
-                         for t, lk in hits)
-        note += (f" - {excuse} is in the packet." if excused
-                 else f" and {excuse} was not found.")
-    items.append({
-        "id": "E10", "item": "Blocked MCC",
-        "criteria": f"No transaction on the {list_name} unless "
-                    f"{excuse} is in the packet.",
-        "compliant": "Y" if (not hits or excused) else "N",
-        "notes": note,
-    })
-
-    # F - Split transactions
-    splits = detect_split_transactions(transactions, stl)
-    if not splits:
-        note = ("No same-day / same-vendor pattern exceeding the "
-                "limit detected.")
-    else:
-        note = "; ".join(
-            f"{g['vendor']} on {g['date']}: {g['count']} transactions "
-            f"totaling {money(g['total'])}" for g in splits)
-    items.append({
-        "id": "F", "item": "Split Transactions",
-        "criteria": f"No same-day, same-vendor transactions sum above "
-                    f"{lim}.",
-        "compliant": "Y" if not splits else "N",
-        "notes": note,
-    })
-
-    # H / I / J - signatures
-    sig_blocks = [
-        ("H", "Cardholder Signature", "cardholder", "Cardholder"),
-        ("I", "Supervisor/Approver Signature", "supervisor",
-         "Supervisor/Approver"),
-    ]
-    if rules["liaison"]:
-        label = rules["liaison"]
-        sig_blocks.append(("J", f"{label} Signature", "liaison", label))
-    for id_, item, key, who in sig_blocks:
-        crit = f"{who} signature present on the monthly certification."
-        if not docs.get("certification_form"):
-            ok, note = False, "No certification form was found in the packet."
-        else:
-            ok = bool(signatures.get(key))
-            note = ("Signature detected in this block." if ok
-                    else "No signature detected in this block.")
-        items.append({"id": id_, "item": item, "criteria": crit,
-                      "compliant": "Y" if ok else "N", "notes": note})
-    if not rules["liaison"]:
-        items.append({
-            "id": "J", "item": "Third Sign-off",
-            "criteria": f"{state} does not require a third sign-off "
-                        "statewide.",
-            "compliant": "N/A",
-            "notes": "Not scored for this state.",
-        })
-
-    # K - Business purpose on receipts
-    missing = [r for r in receipts if not r.get("justification_present")]
-    if not missing:
-        note = "All receipts include a business-purpose description."
-    else:
-        note = "No description on: " + "; ".join(
-            f"{r.get('vendor')} {money(r.get('amount', 0))}"
-            for r in missing)
-    items.append({
-        "id": "K", "item": "Description on Receipts",
-        "criteria": "Short business-purpose description included for "
-                    "each purchase.",
-        "compliant": "Y" if not missing else "N",
-        "notes": note,
-    })
-
-    return items
-
-
-def summarize(items):
-    scorable = [i for i in items
-                if i["id"] != "ERROR" and i["compliant"] != "N/A"]
-    compliant_count = sum(1 for i in scorable if i["compliant"] == "Y")
-    total = len(scorable)
-    pct = round(compliant_count / total * 100) if total else 0
-    if pct == 100:
-        tier = "pass"
-    elif pct >= 50:
-        tier = "partial"
-    else:
-        tier = "fail"
-    return {"compliant_count": compliant_count, "total": total,
-            "pct": pct, "tier": tier}
-
-
-# ==========================================================================
-
 APP_DIR = Path(__file__).parent
-ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
-ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+STRIPE_API = "https://api.stripe.com/v1"
+CONTACT_EMAIL = "pcardsolutions@outlook.com"
+COOKIE = "pcs_member"
+COOKIE_DAYS = 30
+CHECK_CACHE_SECONDS = 600
 
 
-def _env_int(name, default):
+def _price(name, default):
     try:
-        return int(os.environ.get(name, default))
+        return max(1, int(float(os.environ.get(name, default))))
     except ValueError:
         return default
 
 
-PER_VISITOR_PER_DAY = _env_int("AUDITS_PER_VISITOR_PER_DAY", 5)
-DAILY_AUDIT_LIMIT = _env_int("DAILY_AUDIT_LIMIT", 100)
-MAX_PAGES = _env_int("MAX_PAGES", 40)
-MAX_UPLOAD_BYTES = _env_int("MAX_UPLOAD_MB", 25) * 1024 * 1024
-SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-TOKEN_MAX_AGE = 24 * 3600  # a report can be downloaded for 24 hours
-
-signer = URLSafeTimedSerializer(SECRET_KEY, salt="pcard-report")
-audit_slots = asyncio.Semaphore(2)  # keeps memory in check on a small server
-pdf_slots = asyncio.Semaphore(1)
-
-SYSTEM_PROMPT = """You are a document-extraction engine for a South Carolina P-Card monthly reconciliation audit. You will be given a mixed, unlabeled packet of documents: a bank statement, receipts, and possibly a form approving a purchase above the card's transaction limit, a written exception for a blocked merchant, and a signed monthly statement certification.
-
-Your ONLY job is to read the documents and extract facts as JSON. Do NOT evaluate compliance yourself and do NOT decide Y/N on anything - a separate deterministic system handles all scoring.
-
-Figure out what each document is from its content (they are not labeled or pre-sorted, and may be in any order).
-
-Output exactly this JSON shape:
-{
-  "documents_present": {
-    "statement": boolean,
-    "stlo_form": boolean,
-    "unblock_email": boolean,
-    "certification_form": boolean
-  },
-  "transactions": [
-    { "id": "t1", "date": "YYYY-MM-DD", "vendor": "exact vendor string from statement", "mcc": "4-digit MCC code", "amount": number }
-  ],
-  "receipts": [
-    { "vendor": "string", "amount": number, "date": "YYYY-MM-DD", "matched_transaction_id": "t1 or null", "itemized": boolean, "justification_present": boolean }
-  ],
-  "signatures": {
-    "cardholder": boolean,
-    "supervisor": boolean,
-    "liaison": boolean
-  }
+PLANS = {
+    "monthly": {"amount": _price("TRAINING_MONTHLY_PRICE", 75),
+                "interval": "month", "label": "Monthly"},
+    "yearly": {"amount": _price("TRAINING_YEARLY_PRICE", 500),
+               "interval": "year", "label": "Yearly"},
 }
 
-Rules:
-- List every transaction from the bank statement exactly as it appears, including its MCC code. Do not omit any transaction.
-- For each receipt, match it to the single most likely statement transaction by comparing amount, date, and vendor name - set matched_transaction_id to that transaction's id, or null if nothing plausibly matches.
-- "justification_present" is true only if the receipt includes a short business-purpose explanation for the purchase, not just an itemized list of goods.
-- "stlo_form" is true if any document approves a purchase above the cardholder's transaction limit (for example a South Carolina STLO form, a limit-increase approval, or a purchase order for that purchase).
-- "unblock_email" is true if any document gives written approval or an exception to buy from a blocked or restricted merchant (for example a South Carolina Unblock Request email).
-- "certification_form" is true if any document is a monthly statement certification or reconciliation sign-off. For "signatures": "cardholder" is the cardholder's signature, "supervisor" is the supervisor's or approving official's signature, and "liaison" is a third sign-off such as a P-Card liaison or program coordinator.
-- If no certification form was uploaded, omit the "signatures" field (or set it to null).
-- If no bank statement was uploaded at all, respond with exactly {"error": "no statement found"} instead of the schema above.
-- Respond with ONLY the JSON object, nothing else."""
+_member_signer = URLSafeTimedSerializer(
+    os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+    salt="pcard-member")
 
 
 # --------------------------------------------------------------------------
-# Usage limits (in memory; they reset if the server restarts)
+# Course list. "embed" is empty until a real video is uploaded; members
+# then see "Video coming soon" for that lesson.
 # --------------------------------------------------------------------------
 
-_visitor_hits = defaultdict(deque)  # visitor -> timestamps of audits in the last 24h
-_site_day = {"day": None, "count": 0}
+COURSES = [
+    {"module": "P-Card fundamentals", "lessons": [
+        {"id": "f1", "title": "Roles and responsibilities",
+         "minutes": 8, "embed": "",
+         "summary": "What cardholders, approvers and program "
+                    "administrators are each accountable for."},
+        {"id": "f2", "title": "Transaction limits and override approvals",
+         "minutes": 7, "embed": "",
+         "summary": "Single transaction limits, monthly limits and how "
+                    "to get approval before you exceed one."},
+        {"id": "f3", "title": "Split purchases: spot them and avoid them",
+         "minutes": 6, "embed": "",
+         "summary": "The patterns auditors look for and how to buy "
+                    "large orders the right way."},
+    ]},
+    {"module": "Documentation that passes audit", "lessons": [
+        {"id": "d1", "title": "Itemized receipts, done right",
+         "minutes": 6, "embed": "",
+         "summary": "What a compliant receipt shows and what to do "
+                    "when one is missing."},
+        {"id": "d2", "title": "Writing a clear business purpose",
+         "minutes": 5, "embed": "",
+         "summary": "Short, specific justifications that answer the "
+                    "auditor's question before it is asked."},
+        {"id": "d3", "title": "The monthly reconciliation, step by step",
+         "minutes": 10, "embed": "",
+         "summary": "Matching the statement, assembling the packet and "
+                    "getting it signed on time."},
+    ]},
+    {"module": "Restricted purchases", "lessons": [
+        {"id": "r1", "title": "Blocked merchant codes and exceptions",
+         "minutes": 7, "embed": "",
+         "summary": "Why some merchants are blocked and how to request "
+                    "a documented exception."},
+        {"id": "r2", "title": "Travel, lodging and food",
+         "minutes": 8, "embed": "",
+         "summary": "Where the P-Card can and cannot be used for travel "
+                    "and meals under typical state rules."},
+        {"id": "r3", "title": "Prohibited and personal purchases",
+         "minutes": 6, "embed": "",
+         "summary": "Personal use, gift cards, cash advances and what "
+                    "happens when a mistake is made."},
+    ]},
+    {"module": "For approvers and administrators", "lessons": [
+        {"id": "a1", "title": "The approver's review checklist",
+         "minutes": 9, "embed": "",
+         "summary": "A repeatable review that catches problems before "
+                    "you sign the certification."},
+        {"id": "a2", "title": "Red flags of misuse",
+         "minutes": 7, "embed": "",
+         "summary": "Warning signs in statements and receipts, and how "
+                    "to escalate them."},
+        {"id": "a3", "title": "Preparing your program for an audit",
+         "minutes": 11, "embed": "",
+         "summary": "Records, controls and corrective actions that "
+                    "hold up under review."},
+    ]},
+]
 
 
-def visitor_id(request):
-    # Render sits behind a proxy; the last X-Forwarded-For entry is the address
-    # the proxy saw, which a visitor can't fake by sending their own header.
+def courses():
+    """Use videos.json if one was uploaded, otherwise COURSES."""
+    for d in (APP_DIR / "static", APP_DIR / "templates", APP_DIR):
+        p = d / "videos.json"
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text())
+                if isinstance(data, list) and data:
+                    return data
+            except (ValueError, OSError):
+                pass
+    return COURSES
+
+
+# --------------------------------------------------------------------------
+# Stripe (plain HTTPS calls, no extra library needed)
+# --------------------------------------------------------------------------
+
+class StripeError(Exception):
+    pass
+
+
+def stripe_ready():
+    return bool(os.environ.get("STRIPE_SECRET_KEY"))
+
+
+async def stripe(method, path, data=None, params=None):
+    key = os.environ.get("STRIPE_SECRET_KEY", "")
+    if not key:
+        raise StripeError("not configured")
+    async with httpx.AsyncClient(timeout=30) as client:
+        r = await client.request(
+            method, STRIPE_API + path, data=data, params=params,
+            headers={"Authorization": f"Bearer {key}"})
+    if r.status_code >= 400:
+        try:
+            msg = r.json().get("error", {}).get("message", r.text)
+        except ValueError:
+            msg = r.text
+        print(f"Stripe API error {r.status_code}: {msg}")
+        raise StripeError(msg)
+    return r.json()
+
+
+async def find_customer(email):
+    res = await stripe("GET", "/customers",
+                       params={"email": email, "limit": 10})
+    found = res.get("data", [])
+    for c in found:
+        if (c.get("metadata") or {}).get("pcs_pw"):
+            return c
+    return found[0] if found else None
+
+
+async def has_active_plan(customer_id):
+    res = await stripe("GET", "/subscriptions",
+                       params={"customer": customer_id,
+                               "status": "all", "limit": 20})
+    return any(s.get("status") in ("active", "trialing")
+               for s in res.get("data", []))
+
+
+_active_cache = {}
+
+
+async def is_member(customer_id):
+    hit = _active_cache.get(customer_id)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    try:
+        ok = await has_active_plan(customer_id)
+    except (StripeError, httpx.HTTPError):
+        # Stripe unreachable: keep the last known answer if we have one
+        return hit[1] if hit else False
+    _active_cache[customer_id] = (time.time() + CHECK_CACHE_SECONDS, ok)
+    return ok
+
+
+# --------------------------------------------------------------------------
+# Passwords and the login cookie
+# --------------------------------------------------------------------------
+
+def hash_password(pw):
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt),
+                             200_000)
+    return f"pbkdf2${salt}${dk.hex()}"
+
+
+def check_password(pw, stored):
+    try:
+        _algo, salt, digest = stored.split("$")
+        dk = hashlib.pbkdf2_hmac("sha256", pw.encode(),
+                                 bytes.fromhex(salt), 200_000)
+        return hmac.compare_digest(dk.hex(), digest)
+    except (ValueError, AttributeError):
+        return False
+
+
+def current_login(request):
+    raw = request.cookies.get(COOKIE)
+    if not raw:
+        return None
+    try:
+        return _member_signer.loads(raw, max_age=COOKIE_DAYS * 86400)
+    except BadSignature:
+        return None
+
+
+def _https(request):
+    proto = request.headers.get("x-forwarded-proto",
+                                request.url.scheme)
+    return proto.split(",")[0].strip() == "https"
+
+
+def base_url(request):
+    env = os.environ.get("PUBLIC_URL", "").rstrip("/")
+    if env:
+        return env
+    proto = "https" if _https(request) else "http"
+    return f"{proto}://{request.headers.get('host', request.url.netloc)}"
+
+
+def set_login(response, request, customer_id, email):
+    token = _member_signer.dumps({"c": customer_id, "e": email})
+    response.set_cookie(COOKIE, token, max_age=COOKIE_DAYS * 86400,
+                        httponly=True, samesite="lax",
+                        secure=_https(request), path="/")
+    return response
+
+
+# --------------------------------------------------------------------------
+# Small helpers
+# --------------------------------------------------------------------------
+
+_login_tries = defaultdict(deque)
+
+
+def _ip(request):
     fwd = request.headers.get("x-forwarded-for", "")
     if fwd:
         return fwd.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
-def check_limits(vid):
-    """Returns an error message if this audit would go over a limit, else None."""
+def _too_many(request, limit=10, window=900):
     now = time.time()
-    hits = _visitor_hits[vid]
-    while hits and now - hits[0] > 86400:
-        hits.popleft()
-    today = datetime.now(timezone.utc).date()
-    if _site_day["day"] != today:
-        _site_day.update(day=today, count=0)
-    if len(hits) >= PER_VISITOR_PER_DAY:
-        return f"You've reached the free limit of {PER_VISITOR_PER_DAY} audits per day. Please try again tomorrow."
-    if _site_day["count"] >= DAILY_AUDIT_LIMIT:
-        return "The free audit tool has reached today's limit. Please try again tomorrow."
-    return None
+    q = _login_tries[_ip(request)]
+    while q and now - q[0] > window:
+        q.popleft()
+    if len(q) >= limit:
+        return True
+    q.append(now)
+    return False
 
 
-def record_use(vid):
-    _visitor_hits[vid].append(time.time())
-    _site_day["count"] += 1
-
-
-# --------------------------------------------------------------------------
-# Audit
-# --------------------------------------------------------------------------
-
-def err(status, msg):
+def _err(status, msg):
     return JSONResponse({"detail": msg}, status_code=status)
 
 
-def count_pages(raw, mime, filename):
-    if mime == "application/pdf":
-        try:
-            reader = PdfReader(io.BytesIO(raw))
-        except Exception:
-            raise ValueError((400, f"{filename} could not be opened as a PDF."))
-        if reader.is_encrypted:
-            raise ValueError((400, f"{filename} is password-protected. Remove the password and try again."))
-        return len(reader.pages)
-    if mime in ("image/png", "image/jpeg"):
-        return 1
-    raise ValueError((400, f"{filename} isn't a supported file. Upload PDF, PNG or JPG files."))
-
-
-async def read_uploads(request):
-    form = await request.form(max_part_size=MAX_UPLOAD_BYTES)
-    uploads = form.getlist("files")
-    if not uploads:
-        raise ValueError((400, "Add at least one file to audit."))
-    files, total_bytes = [], 0
-    rules = get_rules(form.get("state"), _custom_stl(form.get("stl")))
-    for f in uploads:
-        raw = await f.read()  # in memory only, never written to disk
-        total_bytes += len(raw)
-        if total_bytes > MAX_UPLOAD_BYTES:
-            raise ValueError((413, f"The packet is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Remove some files or compress the scans."))
-        mime = f.content_type or "application/octet-stream"
-        if mime == "image/jpg":
-            mime = "image/jpeg"
-        files.append((f.filename, mime, raw, count_pages(raw, mime, f.filename)))
-    pages = sum(p for *_, p in files)
-    if pages > MAX_PAGES:
-        raise ValueError((400, f"This packet has {pages} pages. The free tool handles up to {MAX_PAGES} pages per audit."))
-    return files, pages, rules
-
-
-def _custom_stl(value):
-    """The visitor's own transaction limit, if they typed a sensible one."""
-    try:
-        n = float(str(value or "").replace(",", "").replace("$", ""))
-    except ValueError:
+def _clean_email(value):
+    email = str(value or "").strip().lower()
+    if (len(email) > 254 or "@" not in email
+            or "." not in email.split("@")[-1] or " " in email):
         return None
-    return n if 1 <= n <= 1000000 else None
+    return email
 
 
-async def call_claude(content):
-    """Sends the packet to Claude and returns the parsed extraction dict."""
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise ValueError((503, "The audit service isn't configured yet. Please try again later."))
-    try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(
-                ANTHROPIC_API_URL,
-                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                json={
-                    "model": ANTHROPIC_MODEL,
-                    "max_tokens": 4000,
-                    "system": SYSTEM_PROMPT,
-                    "messages": [{"role": "user", "content": content}],
-                },
-            )
-    except httpx.HTTPError:
-        raise ValueError((502, "We couldn't reach the AI service. Please try again in a minute."))
-    data = resp.json()
-    if resp.status_code != 200 or "error" in data:
-        print("Anthropic API error:", resp.status_code, str(data)[:500])
-        raise ValueError((502, "The AI service returned an error. Please try again in a minute."))
-    text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-    match = re.search(r"\{[\s\S]*\}", text)
-    try:
-        return json.loads(match.group(0) if match else text)
-    except json.JSONDecodeError:
-        raise ValueError((502, "The documents couldn't be read cleanly. Please try again."))
-
-
-async def audit(request):
-    vid = visitor_id(request)
-    limit_msg = check_limits(vid)
-    if limit_msg:
-        return err(429, limit_msg)
-    try:
-        files, pages, rules = await read_uploads(request)
-    except ValueError as e:
-        return err(*e.args[0])
-
-    file_names = [n for n, *_ in files]
-    content = [{"type": "text", "text": "Here is this month's reconciliation packet. The documents are unlabeled and in no particular order - figure out what each one is, then extract the JSON described in your instructions."}]
-    for name, mime, raw, _ in files:
-        b64 = base64.b64encode(raw).decode("ascii")
-        content.append({"type": "text", "text": f"File: {name}"})
-        kind = "document" if mime == "application/pdf" else "image"
-        content.append({"type": kind, "source": {"type": "base64", "media_type": mime, "data": b64}})
-    del files  # drop document bytes as soon as possible
-
-    record_use(vid)  # counts once the request is valid, even if the AI call fails
-    try:
-        async with audit_slots:
-            extraction = await call_claude(content)
-    except ValueError as e:
-        return err(*e.args[0])
-    finally:
-        del content
-
-    if extraction.get("error"):
-        return err(422, "We couldn't find a P-Card statement in these files. Include the monthly statement along with the receipts and forms.")
-
-    items = score_audit(extraction, rules)
-    summary = summarize(items)
-    generated = datetime.now(timezone.utc).isoformat()
-    state = {"code": rules["code"], "name": rules["name"], "stl": rules["stl"],
-             "specific": rules["specific"], "custom_stl": rules.get("custom_stl", False),
-             "basis": rules["basis"], "source": rules["source"]}
-    token = signer.dumps({"items": items, "summary": summary, "files": file_names, "pages": pages,
-                          "generated": generated, "state": state})
-    return JSONResponse({"items": items, "summary": summary, "files": file_names, "pages": pages,
-                         "generated": generated, "state": state, "report_token": token})
-
-
-async def audit_pdf(request):
+async def _json(request):
     try:
         body = await request.json()
-        data = signer.loads(str(body.get("report_token", "")), max_age=TOKEN_MAX_AGE)
-    except BadSignature:
-        return err(400, "This report has expired. Run the audit again to download a new PDF.")
-    except Exception:
-        return err(400, "Bad request.")
-    out_path = Path(tempfile.gettempdir()) / f"pcard_audit_{uuid.uuid4().hex}.pdf"
+        return body if isinstance(body, dict) else {}
+    except ValueError:
+        return {}
+
+
+# --------------------------------------------------------------------------
+# Routes
+# --------------------------------------------------------------------------
+
+async def training_page(request):
+    p = None
+    for d in (APP_DIR / "static", APP_DIR / "templates", APP_DIR):
+        if (d / "training.html").is_file():
+            p = d / "training.html"
+            break
+    if not p:
+        return PlainTextResponse(
+            "training.html is missing from the deployment.",
+            status_code=500)
+
+    login = current_login(request)
+    member = bool(login) and await is_member(login["c"])
+    lib = []
+    for mod in courses():
+        lessons = []
+        for l in mod.get("lessons", []):
+            item = {k: l.get(k) for k in
+                    ("id", "title", "minutes", "summary")}
+            item["ready"] = bool(l.get("embed"))
+            if member:
+                item["embed"] = l.get("embed") or ""
+            lessons.append(item)
+        lib.append({"module": mod.get("module", ""),
+                    "lessons": lessons})
+
+    m, y = PLANS["monthly"]["amount"], PLANS["yearly"]["amount"]
+    state = {
+        "member": member,
+        "email": login["e"] if login else "",
+        "signedInNoPlan": bool(login) and not member,
+        "library": lib,
+        "plans": {"monthly": m, "yearly": y},
+        "ready": stripe_ready(),
+    }
+    page = (p.read_text()
+            .replace("{{STATE}}",
+                     json.dumps(state).replace("</", "<\\/"))
+            .replace("{{PRICE_MONTH}}", f"{m:,}")
+            .replace("{{PRICE_YEAR}}", f"{y:,}")
+            .replace("{{YEAR_PER_MONTH}}", f"{y / 12:,.2f}")
+            .replace("{{YEAR_SAVES}}", f"{max(0, m * 12 - y):,}")
+            .replace("{{LESSON_COUNT}}",
+                     str(sum(len(x["lessons"]) for x in lib)))
+            .replace("{{MODULE_COUNT}}", str(len(lib))))
+    return HTMLResponse(page, headers={"cache-control": "no-store"})
+
+
+async def checkout(request):
+    if not stripe_ready():
+        return _err(503, "Subscriptions aren't open yet. Please email "
+                         f"{CONTACT_EMAIL} to get access.")
+    body = await _json(request)
+    plan = PLANS.get(str(body.get("plan", "")))
+    email = _clean_email(body.get("email"))
+    pw = str(body.get("password", ""))
+    if not plan:
+        return _err(400, "Please choose the monthly or yearly plan.")
+    if not email:
+        return _err(400, "Please enter a valid email address.")
+    if len(pw) < 8:
+        return _err(400, "Please choose a password of at least "
+                         "8 characters.")
+    if _too_many(request, limit=20):
+        return _err(429, "Too many attempts. Please wait a few "
+                         "minutes and try again.")
     try:
-        async with pdf_slots:
-            # Building the PDF is slow-ish CPU work; keep it off the event loop.
-            await asyncio.to_thread(render_report_pdf, data["items"], data["summary"], out_path,
-                                    files=data.get("files", []), generated=data.get("generated"),
-                                    state=data.get("state"), pages=data.get("pages"))
-    except Exception as e:
-        out_path.unlink(missing_ok=True)
-        print("PDF generation failed:", e)
-        return err(500, "The PDF couldn't be created. Please try again.")
-    return FileResponse(out_path, media_type="application/pdf", filename="PCard_Audit_Report.pdf",
-                        background=BackgroundTask(lambda: out_path.unlink(missing_ok=True)))
+        cust = await find_customer(email)
+        if cust and await has_active_plan(cust["id"]):
+            return _err(409, "This email already has an active "
+                             "subscription. Please sign in instead.")
+        meta = {"metadata[pcs_pw]": hash_password(pw),
+                "metadata[source]": "training-library"}
+        if cust:
+            await stripe("POST", f"/customers/{cust['id']}", data=meta)
+            cid = cust["id"]
+        else:
+            cust = await stripe("POST", "/customers",
+                                data={"email": email, **meta})
+            cid = cust["id"]
+        base = base_url(request)
+        session = await stripe("POST", "/checkout/sessions", data={
+            "mode": "subscription",
+            "customer": cid,
+            "line_items[0][quantity]": 1,
+            "line_items[0][price_data][currency]": "usd",
+            "line_items[0][price_data][unit_amount]":
+                plan["amount"] * 100,
+            "line_items[0][price_data][recurring][interval]":
+                plan["interval"],
+            "line_items[0][price_data][product_data][name]":
+                f"P-Card Compliance Training Library ({plan['label']})",
+            "allow_promotion_codes": "true",
+            "success_url": base + "/training/welcome"
+                                  "?session_id={CHECKOUT_SESSION_ID}",
+            "cancel_url": base + "/training?canceled=1",
+        })
+    except (StripeError, httpx.HTTPError):
+        return _err(502, "We couldn't start checkout. Please try "
+                         "again in a minute.")
+    return JSONResponse({"url": session["url"]})
 
 
-# --------------------------------------------------------------------------
-# Pages and static files
-# --------------------------------------------------------------------------
-
-async def index(request):
-    p = find_asset("index.html")
-    if not p:
-        return PlainTextResponse("index.html is missing from the deployment.", status_code=500)
-    options = "".join(
-        f'<option value="{code}"{" selected" if code == "SC" else ""}>{label}</option>'
-        for code, label in state_options())
-    html = (p.read_text()
-            .replace("{{MAX_PAGES}}", str(MAX_PAGES))
-            .replace("{{PER_DAY}}", str(PER_VISITOR_PER_DAY))
-            .replace("{{STATE_OPTIONS}}", options)
-            .replace("{{STATE_INFO}}", _state_info_json()))
-    return HTMLResponse(html)
+async def welcome(request):
+    sid = request.query_params.get("session_id", "")
+    if not sid.startswith("cs_"):
+        return RedirectResponse("/training", status_code=303)
+    try:
+        s = await stripe("GET", f"/checkout/sessions/{sid}")
+        if s.get("status") != "complete" or not s.get("customer"):
+            return RedirectResponse("/training?canceled=1",
+                                    status_code=303)
+        cust = await stripe("GET", f"/customers/{s['customer']}")
+    except (StripeError, httpx.HTTPError):
+        return RedirectResponse("/training?error=1", status_code=303)
+    _active_cache[cust["id"]] = (time.time() + CHECK_CACHE_SECONDS, True)
+    resp = RedirectResponse("/training?welcome=1", status_code=303)
+    return set_login(resp, request, cust["id"], cust.get("email", ""))
 
 
-def _state_info_json():
-    info = {}
-    for code, _label in state_options():
-        r = get_rules(code)
-        info[code] = {"stl": r["stl"], "basis": r["basis"], "source": r["source"],
-                      "specific": r["specific"]}
-    # "</" can't appear inside a <script> block
-    return json.dumps(info).replace("</", "<\\/")
+async def login(request):
+    if _too_many(request):
+        return _err(429, "Too many sign-in attempts. Please wait "
+                         "15 minutes and try again.")
+    if not stripe_ready():
+        return _err(503, "Sign-in isn't available yet.")
+    body = await _json(request)
+    email = _clean_email(body.get("email"))
+    pw = str(body.get("password", ""))
+    if not email or not pw:
+        return _err(400, "Please enter your email and password.")
+    try:
+        cust = await find_customer(email)
+    except (StripeError, httpx.HTTPError):
+        return _err(502, "Sign-in is temporarily unavailable. "
+                         "Please try again.")
+    stored = ((cust or {}).get("metadata") or {}).get("pcs_pw", "")
+    if not cust or not check_password(pw, stored):
+        return _err(401, "That email and password don't match.")
+    active = await is_member(cust["id"])
+    resp = JSONResponse({"ok": True, "member": active})
+    return set_login(resp, request, cust["id"], email)
 
 
-STATIC_FILES = {"style.css": "text/css", "logo.png": "image/png"}
+async def logout(request):
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
 
 
-async def static_file(request):
-    name = request.path_params["filename"]
-    p = find_asset(name) if name in STATIC_FILES else None
-    if not p:
-        return PlainTextResponse("Not found", status_code=404)
-    return FileResponse(p, media_type=STATIC_FILES[name], headers={"cache-control": "public, max-age=3600"})
+async def portal(request):
+    who = current_login(request)
+    if not who:
+        return _err(401, "Please sign in first.")
+    try:
+        s = await stripe("POST", "/billing_portal/sessions", data={
+            "customer": who["c"],
+            "return_url": base_url(request) + "/training",
+        })
+    except (StripeError, httpx.HTTPError):
+        return _err(502, "The billing page isn't available right "
+                         f"now. Please email {CONTACT_EMAIL}.")
+    _active_cache.pop(who["c"], None)
+    return JSONResponse({"url": s["url"]})
 
 
-async def health(request):
-    return JSONResponse({
-        "status": "ok",
-        "api_key_configured": bool(os.environ.get("ANTHROPIC_API_KEY")),
-        "secret_key_configured": bool(os.environ.get("SECRET_KEY")),
-        "audits_today": _site_day["count"] if _site_day["day"] == datetime.now(timezone.utc).date() else 0,
-        "daily_audit_limit": DAILY_AUDIT_LIMIT,
-        "per_visitor_per_day": PER_VISITOR_PER_DAY,
-    })
+async def set_password(request):
+    """Signed-in members can change their password."""
+    who = current_login(request)
+    if not who:
+        return _err(401, "Please sign in first.")
+    body = await _json(request)
+    pw = str(body.get("password", ""))
+    if len(pw) < 8:
+        return _err(400, "Please choose a password of at least "
+                         "8 characters.")
+    try:
+        await stripe("POST", f"/customers/{who['c']}",
+                     data={"metadata[pcs_pw]": hash_password(pw)})
+    except (StripeError, httpx.HTTPError):
+        return _err(502, "Couldn't update your password. "
+                         "Please try again.")
+    return JSONResponse({"ok": True})
 
 
-app = Starlette(routes=[
-    Route("/", index),
-    Route("/health", health),
-    Route("/static/{filename}", static_file),
-    Route("/api/audit", audit, methods=["POST"]),
-    Route("/api/report.pdf", audit_pdf, methods=["POST"]),
-])
+TRAINING_ROUTES = [
+    Route("/training", training_page),
+    Route("/training/welcome", welcome),
+    Route("/api/training/checkout", checkout, methods=["POST"]),
+    Route("/api/training/login", login, methods=["POST"]),
+    Route("/api/training/logout", logout, methods=["POST"]),
+    Route("/api/training/portal", portal, methods=["POST"]),
+    Route("/api/training/password", set_password, methods=["POST"]),
+]
