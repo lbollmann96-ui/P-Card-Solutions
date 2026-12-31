@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-Card Compliance Training Library | P-Card Solutions</title>
+<meta name="description" content="Short, practical P-Card compliance training videos for cardholders, approvers and program administrators. Monthly or yearly membership.">
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.pill.na { background: #eef1f5; color: var(--muted); }
+
+/* state picker */
+.field-row { display: grid; grid-template-columns: 1fr 170px; align-items: end; gap: 10px; margin-bottom: 8px; }
+.field label { display: block; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--navy); margin-bottom: 5px; }
+.field label span { font-weight: 400; color: var(--faint); }
+.field select, .field input {
+  width: 100%; height: 42px; padding: 0 12px; border: 1px solid #c9d3e0; border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+}
+.field select:focus, .field input:focus { outline: 2px solid var(--blue-soft); border-color: var(--blue); }
+.state-note { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; line-height: 1.5; }
+.state-note b { color: var(--navy); font-weight: 600; }
+@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } }
+
+/* ---------- sticky header ---------- */
+.topbar { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.88);
+  backdrop-filter: saturate(160%) blur(10px); -webkit-backdrop-filter: saturate(160%) blur(10px);
+  transition: box-shadow .25s ease, border-color .25s ease; }
+.topbar.scrolled { box-shadow: 0 6px 20px rgba(11,37,69,.08); }
+.nav { align-items: center; }
+.nav a.active { color: var(--navy); }
+.nav .nav-cta { color: #fff; background: var(--navy); padding: 9px 16px; border-radius: 8px; font-weight: 600;
+  transition: background .2s ease, transform .2s ease; }
+.nav .nav-cta:hover { color: #fff; background: var(--blue); transform: translateY(-1px); }
+.progress-bar { position: absolute; left: 0; bottom: -1px; height: 2px; width: 0;
+  background: linear-gradient(90deg, var(--blue), #34a46f); }
+@media (max-width: 860px) { .nav { display: flex !important; } .nav a:not(.nav-cta) { display: none; } }
+@media (max-width: 480px) { .nav .nav-cta { padding: 8px 12px; font-size: 13px; } .brand svg { width: 190px; height: auto; } }
+section[id], #uploadCard { scroll-margin-top: 84px; }
+
+/* ---------- hero motion ---------- */
+.hero { position: relative; overflow: hidden; }
+.hero::before, .hero::after { content: ""; position: absolute; border-radius: 50%; filter: blur(60px);
+  opacity: .5; pointer-events: none; z-index: 0; }
+.hero::before { width: 520px; height: 520px; background: #d6e6fb; top: -220px; left: -160px;
+  animation: drift 18s ease-in-out infinite alternate; }
+.hero::after { width: 420px; height: 420px; background: #dcf1e5; bottom: -220px; right: -120px;
+  animation: drift 22s ease-in-out infinite alternate-reverse; }
+.hero .container { position: relative; z-index: 1; }
+@keyframes drift { to { transform: translate(60px, 40px) scale(1.08); } }
+.hero h1 .accent { background: linear-gradient(90deg, var(--blue), #1e8a56); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+.hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 30px; }
+.hero-ctas .btn { padding: 12px 20px; }
+.upload { transition: box-shadow .3s ease, transform .3s ease; }
+.upload:hover { box-shadow: 0 2px 4px rgba(11,37,69,.06), 0 18px 40px rgba(11,37,69,.12); }
+
+/* ---------- reveal on scroll ---------- */
+.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+.reveal.in { opacity: 1; transform: none; }
+.how .card, .checks .card, .svc { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.how .card:hover, .checks .card:hover, .svc:hover { transform: translateY(-4px);
+  box-shadow: 0 2px 4px rgba(11,37,69,.05), 0 16px 32px rgba(11,37,69,.1); border-color: #c9d8ec; }
+
+/* ---------- results CTA ---------- */
+.help-cta { margin: 22px 0 6px; padding: 24px 28px; border-radius: var(--radius); color: #fff;
+  background: linear-gradient(120deg, #0b2545 0%, #154a8a 100%); display: flex; align-items: center;
+  justify-content: space-between; gap: 20px; flex-wrap: wrap; box-shadow: var(--shadow); }
+.help-cta h3 { margin: 0 0 4px; font-size: 18px; }
+.help-cta p { margin: 0; color: #c9d7ea; font-size: 14.5px; max-width: 620px; }
+.btn-light { background: #fff; color: var(--navy); }
+.btn-light:hover { background: #eaf2fd; }
+
+/* ---------- services ---------- */
+.svcs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.svc { padding: 22px; }
+.svc .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--blue-soft); color: var(--blue);
+  display: grid; place-items: center; margin-bottom: 14px; transition: background .25s, color .25s; }
+.svc:hover .ic { background: var(--blue); color: #fff; }
+.svc .ic svg { width: 20px; height: 20px; }
+.svc h3 { font-size: 15.5px; margin: 0 0 6px; color: var(--navy); }
+.svc p { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+.svc a { font-size: 13.5px; font-weight: 600; }
+.svc a span { display: inline-block; transition: transform .2s; }
+.svc a:hover { text-decoration: none; }
+.svc a:hover span { transform: translateX(4px); }
+@media (max-width: 960px) { .svcs { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .svcs { grid-template-columns: 1fr; } }
+
+/* ---------- contact ---------- */
+.contact { display: grid; grid-template-columns: 1fr 1.25fr; gap: 0; overflow: hidden; padding: 0; }
+.contact-side { padding: 36px; color: #fff; background: linear-gradient(150deg, #0b2545 0%, #164f93 100%);
+  position: relative; overflow: hidden; }
+.contact-side::after { content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%;
+  border: 40px solid rgba(255,255,255,.06); right: -90px; bottom: -90px; }
+.contact-side h2 { color: #fff; font-size: 26px; margin: 0 0 10px; }
+.contact-side p { color: #c9d7ea; margin: 0 0 22px; }
+.contact-side ul { list-style: none; padding: 0; margin: 0 0 26px; }
+.contact-side li { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; color: #e3ecf8; font-size: 14.5px; }
+.contact-side li svg { flex: 0 0 18px; width: 18px; height: 18px; color: #7fd1a5; margin-top: 2px; }
+.contact-side .mail { color: #fff; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,.35); }
+.contact-side .mail:hover { text-decoration: none; border-color: #fff; }
+.contact-form { padding: 32px 36px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.contact-form .full { grid-column: 1 / -1; }
+.contact-form label { display: block; font-size: 12.5px; font-weight: 600; color: var(--navy); margin-bottom: 5px; }
+.contact-form input, .contact-form select, .contact-form textarea { width: 100%; padding: 10px 12px;
+  border: 1px solid #c9d3e0; border-radius: 8px; font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+  transition: border-color .2s, box-shadow .2s; }
+.contact-form textarea { min-height: 110px; resize: vertical; }
+.contact-form input:focus, .contact-form select:focus, .contact-form textarea:focus { outline: none;
+  border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.contact-form .btn { justify-self: start; padding: 12px 22px; }
+.contact-form .note { font-size: 12.5px; color: var(--faint); align-self: center; }
+.form-ok { grid-column: 1 / -1; background: var(--green-soft); color: var(--green); border-radius: 8px;
+  padding: 10px 14px; font-size: 14px; }
+@media (max-width: 860px) { .contact { grid-template-columns: 1fr; } .contact-form { grid-template-columns: 1fr; } }
+
+/* ---------- score animation ---------- */
+.ring { transition: background .2s linear; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .hero::before, .hero::after { animation: none; }
+  html { scroll-behavior: auto; }
+}
+/* ===================== v3: contrast + motion ===================== */
+:root { --muted: #4f5f76; }
+body { background: #f2f5f9; }
+
+/* dark hero */
+.hero { background: #07182f; border-bottom: 0; padding: 64px 0 76px; color: #fff; isolation: isolate; }
+.hero::before { background: #1a6fd1; opacity: .45; width: 620px; height: 620px; top: -260px; left: -200px; }
+.hero::after { background: #1e8a56; opacity: .35; width: 520px; height: 520px; bottom: -260px; right: -160px; }
+.hero .grid-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
+          mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
+  animation: gridmove 24s linear infinite; }
+@keyframes gridmove { to { background-position: 44px 44px, 44px 44px; } }
+.hero h1 { color: #fff; font-size: 46px; }
+.hero h1 .accent { background: linear-gradient(90deg, #5fb0ff, #6fe3a6, #5fb0ff); background-size: 200% auto;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 6s linear infinite; }
+@keyframes shine { to { background-position: 200% center; } }
+.hero .lede { color: #c3d2e6; }
+.points li b { color: #fff; }
+.points li span { color: #9fb3cd; }
+.hero .check { background: rgba(111,227,166,.16); color: #6fe3a6; }
+
+.free-badge { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px; border-radius: 99px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #fff;
+  font-size: 13px; font-weight: 600; margin-bottom: 20px; }
+.free-badge .tag { background: #1e8a56; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .08em;
+  padding: 3px 9px; border-radius: 99px; position: relative; }
+.free-badge .tag::after { content: ""; position: absolute; inset: -3px; border-radius: 99px;
+  border: 2px solid #6fe3a6; animation: ping 2.2s cubic-bezier(0,0,.2,1) infinite; }
+@keyframes ping { 0% { transform: scale(1); opacity: .8; } 80%, 100% { transform: scale(1.35); opacity: 0; } }
+
+.perks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: -8px 0 28px; font-size: 13.5px; color: #d7e3f2; }
+.perks span { display: inline-flex; align-items: center; gap: 6px; }
+.perks svg { width: 15px; height: 15px; color: #6fe3a6; }
+
+.btn-cta { position: relative; overflow: hidden; background: linear-gradient(135deg, #1f7ae0, #1a5fc0);
+  color: #fff; box-shadow: 0 8px 24px rgba(31,122,224,.45); font-weight: 700; }
+.btn-cta:hover { color: #fff; text-decoration: none; transform: translateY(-2px); box-shadow: 0 12px 30px rgba(31,122,224,.55); }
+.btn-cta::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent);
+  transform: skewX(-20deg); animation: sweep 3.2s ease-in-out infinite; }
+@keyframes sweep { 0%, 60% { left: -60%; } 100% { left: 130%; } }
+.btn { transition: transform .2s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease; }
+.btn-outline-light { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
+.btn-outline-light:hover { background: rgba(255,255,255,.1); border-color: #fff; color: #fff; text-decoration: none; }
+
+/* upload card: glowing animated border + free ribbon */
+.upload { position: relative; border: 0; box-shadow: 0 30px 60px rgba(0,0,0,.35); }
+.upload::before { content: ""; position: absolute; inset: -2px; border-radius: 14px; z-index: -1;
+  background: conic-gradient(from var(--ang, 0deg), #1a6fd1, #6fe3a6, #5fb0ff, #1a6fd1);
+  animation: spin 6s linear infinite; }
+@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes spin { to { --ang: 360deg; } }
+.upload { isolation: isolate; }
+.upload > #pickView, .upload > #workView { position: relative; }
+.upload-inner-bg { position: absolute; inset: 0; background: #fff; border-radius: 12px; z-index: -1; }
+.ribbon { position: absolute; top: 18px; right: -8px; background: #1e8a56; color: #fff; font-size: 11px;
+  font-weight: 800; letter-spacing: .1em; padding: 5px 12px; border-radius: 4px 0 0 4px;
+  box-shadow: 0 4px 10px rgba(30,138,86,.4); }
+.ribbon::after { content: ""; position: absolute; right: 0; bottom: -8px; border-left: 8px solid #12603b;
+  border-bottom: 8px solid transparent; }
+.upload h2 { font-size: 19px; padding-right: 70px; }
+.upload.spotlight { animation: spot 1.6s ease-out 2; }
+@keyframes spot { 0% { box-shadow: 0 0 0 0 rgba(95,176,255,.8), 0 30px 60px rgba(0,0,0,.35); }
+  100% { box-shadow: 0 0 0 26px rgba(95,176,255,0), 0 30px 60px rgba(0,0,0,.35); } }
+.dropzone.nudge { animation: nudge 1.2s ease-in-out 3; border-color: var(--blue); background: var(--blue-soft); }
+@keyframes nudge { 50% { transform: scale(1.025); } }
+.step-hint { display: none; margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; background: #fff7e0;
+  color: #7a5300; font-size: 13px; font-weight: 600; }
+.step-hint.show { display: block; animation: fadein .4s ease; }
+@keyframes fadein { from { opacity: 0; transform: translateY(-4px); } }
+
+/* ticker */
+.ticker { background: linear-gradient(90deg, #0b2545, #154a8a); color: #d7e3f2; overflow: hidden;
+  border-top: 1px solid rgba(255,255,255,.08); }
+.ticker .track { display: flex; gap: 46px; width: max-content; padding: 14px 0; animation: marquee 38s linear infinite;
+  font-size: 13.5px; font-weight: 600; letter-spacing: .02em; }
+.ticker .track span { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.ticker .track span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #6fe3a6; }
+.ticker:hover .track { animation-play-state: paused; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+
+/* sections */
+.kicker { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--blue); margin-bottom: 8px; }
+.section h2 { font-size: 31px; }
+#how { background: #fff; padding-bottom: 64px; margin-top: 0; border-bottom: 1px solid var(--line); }
+.how { position: relative; }
+.how .num { background: linear-gradient(135deg, #1a6fd1, #0b2545); width: 38px; height: 38px; border-radius: 10px;
+  font-size: 16px; box-shadow: 0 6px 14px rgba(26,111,209,.35); }
+.how .card { padding: 26px; }
+#checks { padding-bottom: 64px; }
+.checks .card { border-left: 3px solid transparent; }
+.checks .card:hover { border-left-color: var(--blue); }
+#services { background: #fff; padding-bottom: 64px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#contact { padding-bottom: 24px; }
+
+/* floating CTA */
+.float-cta { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: inline-flex; align-items: center; gap: 8px;
+  padding: 13px 20px; border-radius: 99px; font-weight: 700; font-size: 14px; color: #fff;
+  background: linear-gradient(135deg, #1e8a56, #17704a); box-shadow: 0 10px 28px rgba(30,138,86,.45);
+  transform: translateY(120px); opacity: 0; transition: transform .35s ease, opacity .35s ease; }
+.float-cta.show { transform: none; opacity: 1; }
+.float-cta:hover { color: #fff; text-decoration: none; filter: brightness(1.08); }
+.float-cta svg { width: 16px; height: 16px; }
+
+@media (max-width: 960px) { .hero h1 { font-size: 36px; } }
+@media (max-width: 640px) { .hero h1 { font-size: 30px; } .float-cta { right: 14px; bottom: 14px; padding: 11px 16px; } }
+@media (prefers-reduced-motion: reduce) {
+  .hero .grid-bg, .hero h1 .accent, .btn-cta::after, .upload::before, .ticker .track, .free-badge .tag::after { animation: none; }
+}
+
+/* ---------- services grid: 3 on top, 2 below ---------- */
+.svcs { grid-template-columns: repeat(6, 1fr); }
+.svcs .svc { grid-column: span 2; display: flex; flex-direction: column; }
+.svcs .svc:nth-child(n+4) { grid-column: span 3; }
+.svc p { flex: 1; }
+.svc .new { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .1em; color: #fff;
+  background: #1e8a56; padding: 2px 8px; border-radius: 99px; margin-left: 8px; vertical-align: 2px; }
+@media (max-width: 960px) {
+  .svcs { grid-template-columns: repeat(2, 1fr); }
+  .svcs .svc, .svcs .svc:nth-child(n+4) { grid-column: span 1; }
+  .svcs .svc:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .svcs { grid-template-columns: 1fr; } .svcs .svc:last-child { grid-column: auto; } }
+
+</style>
+
+<style>
+/* ===================== training library ===================== */
+.hero.train { padding: 60px 0 70px; }
+.hero.train .container { display: block; }
+.hero.train h1 { max-width: 820px; }
+.hero.train .lede { max-width: 700px; }
+.train-stats { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.train-stats div { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 12px;
+  padding: 12px 18px; min-width: 150px; }
+.train-stats b { display: block; color: #fff; font-size: 22px; line-height: 1.2; }
+.train-stats span { color: #9fb3cd; font-size: 13px; }
+
+.member-bar { background: #e3f3ea; border-bottom: 1px solid #c7e6d4; color: #155f3b; font-size: 14px; }
+.member-bar .container { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; padding-top: 11px; padding-bottom: 11px; }
+.member-bar button { background: none; border: 0; color: #155f3b; font: inherit; font-weight: 700; cursor: pointer;
+  padding: 4px 6px; text-decoration: underline; text-underline-offset: 3px; }
+.member-bar.warn { background: #fff7e0; border-color: #f1dfa6; color: #7a5300; }
+.member-bar.warn button { color: #7a5300; }
+
+.module { margin-bottom: 34px; }
+.module h3.mod-title { font-size: 18px; color: var(--navy); margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+.module h3.mod-title span { font-size: 12px; font-weight: 700; color: var(--blue); background: var(--blue-soft);
+  padding: 3px 9px; border-radius: 99px; }
+.lessons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 960px) { .lessons { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .lessons { grid-template-columns: 1fr; } }
+.lesson { padding: 0; overflow: hidden; cursor: pointer; text-align: left; font: inherit; color: inherit;
+  transition: transform .25s ease, box-shadow .25s ease; width: 100%; }
+.lesson:hover { transform: translateY(-4px); box-shadow: 0 2px 4px rgba(11,37,69,.05), 0 16px 32px rgba(11,37,69,.12); }
+.lesson:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.thumb { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden;
+  background: linear-gradient(135deg, #0b2545, #154a8a 60%, #1a6fd1); }
+.thumb::before { content: ""; position: absolute; inset: 0;
+  background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px); background-size: 26px 26px; }
+.thumb .ttl { position: absolute; left: 16px; right: 16px; bottom: 14px; color: #fff; font-weight: 700;
+  font-size: 15px; line-height: 1.3; text-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.thumb .dur { position: absolute; top: 12px; right: 12px; background: rgba(0,0,0,.45); color: #fff; font-size: 12px;
+  font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+.thumb .play { position: relative; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); color: #fff;
+  backdrop-filter: blur(4px); transition: transform .25s ease, background .25s ease; margin-bottom: 26px; }
+.thumb .play svg { width: 22px; height: 22px; }
+.lesson:hover .play { transform: scale(1.1); background: rgba(255,255,255,.28); }
+.locked .thumb .ttl { filter: blur(1.5px); opacity: .85; }
+.locked .thumb::after { content: ""; position: absolute; inset: 0; background: rgba(7,24,47,.35); }
+.locked .play { z-index: 1; background: rgba(7,24,47,.55); }
+.lesson .body { padding: 14px 16px 16px; }
+.lesson .body h4 { margin: 0 0 4px; font-size: 14.5px; color: var(--navy); }
+.lesson .body p { margin: 0; font-size: 13px; color: var(--muted); }
+.lesson .tag { display: inline-block; margin-top: 10px; font-size: 11.5px; font-weight: 700; padding: 3px 9px;
+  border-radius: 99px; }
+.tag.lock { background: #eef1f5; color: #4f5f76; }
+.tag.soon { background: #fff7e0; color: #7a5300; }
+.tag.ready { background: #e3f3ea; color: #1e7a4c; }
+
+/* pricing */
+#plans { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-bottom: 64px; }
+.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 380px)); gap: 22px; justify-content: center; margin-top: 10px; }
+@media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
+.plan { position: relative; padding: 30px 28px; display: flex; flex-direction: column; transition: transform .25s, box-shadow .25s; }
+.plan:hover { transform: translateY(-4px); box-shadow: 0 2px 4px rgba(11,37,69,.05), 0 18px 36px rgba(11,37,69,.12); }
+.plan.best { border: 2px solid var(--blue); box-shadow: 0 18px 40px rgba(26,111,209,.16); }
+.plan .badge { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); background: var(--blue); color: #fff;
+  font-size: 11.5px; font-weight: 800; letter-spacing: .08em; padding: 5px 12px; border-radius: 99px; white-space: nowrap; }
+.plan h3 { margin: 0 0 6px; font-size: 16px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.plan .price { font-size: 44px; font-weight: 800; color: var(--navy); line-height: 1.1; }
+.plan .price small { font-size: 16px; font-weight: 600; color: var(--muted); }
+.plan .sub { color: var(--muted); font-size: 14px; margin: 6px 0 18px; min-height: 21px; }
+.plan .sub b { color: #1e7a4c; }
+.plan ul { list-style: none; padding: 0; margin: 0 0 24px; flex: 1; }
+.plan li { display: flex; gap: 10px; font-size: 14.5px; margin-bottom: 10px; color: var(--ink); }
+.plan li svg { flex: 0 0 17px; width: 17px; height: 17px; color: #1e8a56; margin-top: 2px; }
+.plan .btn { width: 100%; justify-content: center; padding: 13px; font-size: 15px; }
+.plans-note { text-align: center; color: var(--muted); font-size: 13.5px; margin-top: 18px; }
+.plans-note a { font-weight: 600; }
+
+/* modal */
+.modal { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(7,24,47,.6); backdrop-filter: blur(4px); }
+.modal.open { display: flex; animation: fadein .2s ease; }
+.modal .panel { background: #fff; border-radius: 14px; width: 100%; max-width: 430px; padding: 28px; position: relative;
+  box-shadow: 0 30px 70px rgba(0,0,0,.35); animation: rise .25s ease; }
+.modal.video .panel { max-width: 960px; padding: 0; overflow: hidden; background: #000; }
+@keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+.modal .x { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border: 0; border-radius: 8px;
+  background: #eef1f5; color: var(--navy); font-size: 20px; cursor: pointer; line-height: 1; z-index: 2; }
+.modal.video .x { background: rgba(255,255,255,.15); color: #fff; }
+.modal h3 { margin: 0 0 4px; font-size: 20px; color: var(--navy); }
+.modal .hint { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.modal label { display: block; font-size: 12.5px; font-weight: 600; color: var(--navy); margin: 12px 0 5px; }
+.modal input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid #c9d3e0; border-radius: 8px; font: inherit; font-size: 14.5px; }
+.modal input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.modal .btn { width: 100%; justify-content: center; margin-top: 18px; padding: 13px; }
+.modal .alt { text-align: center; font-size: 13.5px; color: var(--muted); margin: 14px 0 0; }
+.modal .alt a { font-weight: 600; cursor: pointer; }
+.plan-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.plan-pick label { margin: 0; border: 1px solid #c9d3e0; border-radius: 10px; padding: 11px 12px; cursor: pointer;
+  font-weight: 600; color: var(--ink); transition: border-color .2s, background .2s; }
+.plan-pick label small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.plan-pick input { display: none; }
+.plan-pick label.on { border-color: var(--blue); background: var(--blue-soft); }
+.form-err { margin-top: 14px; background: var(--red-soft); color: var(--red); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
+.secure { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--faint); margin-top: 12px; }
+.secure svg { width: 13px; height: 13px; }
+.player { aspect-ratio: 16 / 9; background: #000; }
+.player iframe { width: 100%; height: 100%; border: 0; display: block; }
+.player .soon { height: 100%; display: grid; place-items: center; text-align: center; color: #c3d2e6; padding: 30px;
+  background: linear-gradient(135deg, #07182f, #154a8a); }
+.player .soon b { display: block; color: #fff; font-size: 20px; margin-bottom: 6px; }
+.vid-meta { background: #fff; padding: 16px 22px 20px; }
+.vid-meta h4 { margin: 0 0 4px; color: var(--navy); font-size: 17px; }
+.vid-meta p { margin: 0; color: var(--muted); font-size: 14px; }
+.toast { position: fixed; left: 50%; top: 86px; transform: translateX(-50%); z-index: 120; background: #0b2545; color: #fff;
+  padding: 12px 18px; border-radius: 10px; font-size: 14px; font-weight: 600; box-shadow: 0 14px 30px rgba(0,0,0,.25);
+  animation: rise .3s ease; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="container">
+    <a class="brand" href="/">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 140" width="257" height="50" role="img" aria-label="P-Card Solutions, Auditing &amp; Consulting">
+        <defs>
+          <linearGradient id="pcardCard" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#1f74d6"/>
+            <stop offset="1" stop-color="#0b2545"/>
+          </linearGradient>
+        </defs>
+        <g transform="translate(0 23) scale(1.5)">
+          <rect x="2" y="4" width="74" height="47" rx="6" fill="url(#pcardCard)"/>
+          <rect x="10" y="15" width="12" height="9.5" rx="2" fill="#e5b746"/>
+          <path d="M10 19.75 H22 M16 15 V24.5 M13 15 V19.75 M19 19.75 V24.5" stroke="#c0912a" stroke-width="0.8" fill="none"/>
+          <path d="M27.5 16.5 A4.5 4.5 0 0 1 27.5 23 M30.5 14.5 A7.5 7.5 0 0 1 30.5 25 M33.5 12.5 A10.5 10.5 0 0 1 33.5 27" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
+          <g fill="#ffffff" opacity="0.9">
+            <rect x="10" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="23" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="36" y="33" width="10" height="2.6" rx="1.3"/>
+            <rect x="49" y="33" width="10" height="2.6" rx="1.3"/>
+          </g>
+          <rect x="10" y="41" width="20" height="2.2" rx="1.1" fill="#ffffff" opacity="0.55"/>
+          <circle cx="73" cy="47" r="12.5" fill="#1e8a56" stroke="#ffffff" stroke-width="3.2"/>
+          <path d="M66.8 47.2 L71 51.3 L79.2 42.8" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <text x="162" y="76" font-family="Sora, 'Arial Black', Arial, sans-serif" font-weight="800" font-size="46" fill="#0b2545" textLength="548" lengthAdjust="spacingAndGlyphs">P-CARD SOLUTIONS</text>
+        <text x="164" y="110" font-family="Sora, Arial, sans-serif" font-weight="600" font-size="13" fill="#1a6fd1" textLength="286" lengthAdjust="spacing">AUDITING &amp; CONSULTING</text>
+        <rect x="468" y="104.5" width="242" height="2" fill="#0b2545"/>
+      </svg>
+    </a>
+    <nav class="nav">
+      <a href="/#uploadCard">Free audit tool</a>
+      <a href="/#services">Consulting</a>
+      <a href="/training" class="active">Training library</a>
+      <a href="#" id="navSignIn">Member sign in</a>
+      <a class="nav-cta" href="#plans" id="navCta">See plans</a>
+    </nav>
+  </div>
+  <div class="progress-bar" id="scrollBar"></div>
+</header>
+
+<div class="member-bar hidden" id="memberBar"><div class="container">
+  <span id="memberText"></span>
+  <span><button type="button" id="manageBtn">Manage subscription</button><button type="button" id="signOutBtn">Sign out</button></span>
+</div></div>
+
+<main>
+  <section class="hero train">
+    <div class="grid-bg"></div>
+    <div class="container">
+      <div class="free-badge"><span class="tag">MEMBERS</span>P-Card compliance training library</div>
+      <h1>Training that keeps every cardholder <span class="accent">compliant, month after month.</span></h1>
+      <p class="lede">Short, practical videos for cardholders, approvers and program administrators. Built from the same exceptions our free audit tool finds most often, so your team learns exactly what auditors look for.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-cta" href="#plans" id="heroCta">See membership plans</a>
+        <a class="btn btn-outline-light" href="#library">Browse the lessons</a>
+      </div>
+      <div class="train-stats">
+        <div><b>{{LESSON_COUNT}}</b><span>focused lessons</span></div>
+        <div><b>{{MODULE_COUNT}}</b><span>modules</span></div>
+        <div><b>5–11 min</b><span>per lesson</span></div>
+        <div><b>Any device</b><span>watch anytime</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="library">
+    <div class="container">
+      <span class="kicker reveal">The library</span>
+      <h2 class="reveal" id="libTitle">What members can watch</h2>
+      <p class="intro reveal" id="libIntro">Every lesson is unlocked with a membership. Preview the course list below.</p>
+      <div id="modules"></div>
+    </div>
+  </section>
+
+  <section class="section" id="plans">
+    <div class="container">
+      <span class="kicker reveal" style="display:block;text-align:center">Membership</span>
+      <h2 class="reveal" style="text-align:center">Choose your plan</h2>
+      <p class="intro reveal" style="text-align:center;margin-left:auto;margin-right:auto">Full access to every lesson, including new lessons as they're released. Cancel anytime.</p>
+      <div class="plans">
+        <div class="card plan reveal">
+          <h3>Monthly</h3>
+          <div class="price">${{PRICE_MONTH}}<small> / month</small></div>
+          <div class="sub">Billed monthly. Cancel anytime.</div>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Every lesson in the library</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>New lessons as they're released</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Watch on any device</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Cancel online in two clicks</li>
+          </ul>
+          <button class="btn btn-ghost" type="button" data-plan="monthly">Start monthly plan</button>
+        </div>
+        <div class="card plan best reveal">
+          <div class="badge">BEST VALUE · SAVE ${{YEAR_SAVES}}</div>
+          <h3>Yearly</h3>
+          <div class="price">${{PRICE_YEAR}}<small> / year</small></div>
+          <div class="sub">Just <b>${{YEAR_PER_MONTH}} a month</b>, billed once a year.</div>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Everything in the monthly plan</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Save ${{YEAR_SAVES}} compared with paying monthly</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>One invoice a year for your records</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Cancel renewal anytime</li>
+          </ul>
+          <button class="btn btn-cta" type="button" data-plan="yearly">Start yearly plan</button>
+        </div>
+      </div>
+      <p class="plans-note">Already a member? <a href="#" id="plansSignIn">Sign in</a> &nbsp;·&nbsp; Training for a whole department? <a href="mailto:pcardsolutions@outlook.com?subject=Training%20library%20for%20our%20team">Ask about team pricing</a></p>
+    </div>
+  </section>
+</main>
+
+<!-- subscribe -->
+<div class="modal" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subTitle">
+  <div class="panel">
+    <button class="x" type="button" data-close aria-label="Close">&times;</button>
+    <h3 id="subTitle">Create your membership</h3>
+    <p class="hint">You'll use this email and password to sign in and watch. Payment is completed securely on Stripe.</p>
+    <form id="subForm" novalidate>
+      <div class="plan-pick">
+        <label data-pick="monthly"><input type="radio" name="plan" value="monthly">Monthly<small>${{PRICE_MONTH}} / month</small></label>
+        <label data-pick="yearly"><input type="radio" name="plan" value="yearly">Yearly<small>${{PRICE_YEAR}} / year · save ${{YEAR_SAVES}}</small></label>
+      </div>
+      <label for="subEmail">Email</label>
+      <input id="subEmail" type="email" autocomplete="email" required>
+      <label for="subPw">Create a password</label>
+      <input id="subPw" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
+      <div class="form-err hidden" id="subErr"></div>
+      <button class="btn btn-cta" type="submit" id="subBtn">Continue to secure payment</button>
+      <div class="secure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>Payments are processed by Stripe. We never see your card number.</div>
+      <p class="alt">Already a member? <a data-switch="login">Sign in</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- sign in -->
+<div class="modal" id="loginModal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+  <div class="panel">
+    <button class="x" type="button" data-close aria-label="Close">&times;</button>
+    <h3 id="loginTitle">Member sign in</h3>
+    <p class="hint">Sign in with the email and password you chose when you subscribed.</p>
+    <form id="loginForm" novalidate>
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="email" required>
+      <label for="loginPw">Password</label>
+      <input id="loginPw" type="password" autocomplete="current-password" required>
+      <div class="form-err hidden" id="loginErr"></div>
+      <button class="btn btn-primary" type="submit" id="loginBtn">Sign in</button>
+      <p class="alt">Forgot your password? <a href="mailto:pcardsolutions@outlook.com?subject=Training%20library%20password%20reset">Email us</a> &nbsp;·&nbsp; New here? <a data-switch="sub">See plans</a></p>
+    </form>
+  </div>
+</div>
+
+<!-- video -->
+<div class="modal video" id="vidModal" role="dialog" aria-modal="true">
+  <div class="panel">
+    <button class="x" type="button" data-close aria-label="Close">&times;</button>
+    <div class="player" id="player"></div>
+    <div class="vid-meta"><h4 id="vidTitle"></h4><p id="vidSum"></p></div>
+  </div>
+</div>
+
+<footer>
+  <div class="container">
+    <div>&copy; <span id="year"></span> P-Card Solutions &middot; <a href="mailto:pcardsolutions@outlook.com">pcardsolutions@outlook.com</a></div>
+    <div class="legal">P-Card Solutions is an independent tool and is not affiliated with any state government. Results are an automated review, not an official audit determination.</div>
+  </div>
+</footer>
+
+<script>
+const STATE = {{STATE}};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+$("year").textContent = new Date().getFullYear();
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>';
+
+/* ---------- library ---------- */
+function renderLibrary() {
+  const m = STATE.member;
+  if (m) {
+    $("libTitle").textContent = "Your training library";
+    $("libIntro").textContent = "Pick any lesson to start watching. New lessons are added to the library as they're released.";
+  }
+  $("modules").innerHTML = STATE.library.map(mod => `
+    <div class="module">
+      <h3 class="mod-title reveal">${esc(mod.module)} <span>${mod.lessons.length} lessons</span></h3>
+      <div class="lessons">${mod.lessons.map(l => {
+        const tag = !m ? `<span class="tag lock">Members only</span>`
+          : l.ready ? `<span class="tag ready">Watch now</span>` : `<span class="tag soon">Coming soon</span>`;
+        return `<button type="button" class="card lesson reveal ${m ? "" : "locked"}" data-id="${esc(l.id)}">
+          <div class="thumb"><span class="dur">${esc(l.minutes)} min</span>
+            <span class="play">${m ? PLAY : LOCK}</span><span class="ttl">${esc(l.title)}</span></div>
+          <div class="body"><h4>${esc(l.title)}</h4><p>${esc(l.summary)}</p>${tag}</div>
+        </button>`; }).join("")}</div>
+    </div>`).join("");
+  document.querySelectorAll(".lesson").forEach(b => b.onclick = () => openLesson(b.dataset.id));
+}
+
+function findLesson(id) {
+  for (const mod of STATE.library) for (const l of mod.lessons) if (l.id === id) return l;
+  return null;
+}
+
+function openLesson(id) {
+  if (!STATE.member) { openSub(); return; }
+  const l = findLesson(id); if (!l) return;
+  $("vidTitle").textContent = l.title; $("vidSum").textContent = l.summary;
+  $("player").innerHTML = l.embed
+    ? `<iframe src="${esc(l.embed)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${esc(l.title)}"></iframe>`
+    : `<div class="soon"><div><b>Video coming soon</b>This lesson is being recorded and will appear here as soon as it's released.</div></div>`;
+  openModal("vidModal");
+}
+
+/* ---------- modals ---------- */
+let lastFocus = null;
+function openModal(id) {
+  lastFocus = document.activeElement;
+  document.querySelectorAll(".modal.open").forEach(m => m.classList.remove("open"));
+  $(id).classList.add("open"); document.body.style.overflow = "hidden";
+  const f = $(id).querySelector("input:not([type=radio]), button.x"); if (f) setTimeout(() => f.focus(), 50);
+}
+function closeModals() {
+  document.querySelectorAll(".modal.open").forEach(m => m.classList.remove("open"));
+  $("player").innerHTML = ""; document.body.style.overflow = "";
+  if (lastFocus) lastFocus.focus();
+}
+document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => {
+  if (e.target === m || e.target.hasAttribute("data-close")) closeModals();
+}));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModals(); });
+document.querySelectorAll("[data-switch]").forEach(a => a.onclick = e => {
+  e.preventDefault(); a.dataset.switch === "login" ? openLogin() : openSub();
+});
+
+function pickPlan(p) {
+  document.querySelectorAll(".plan-pick label").forEach(l => {
+    const on = l.dataset.pick === p; l.classList.toggle("on", on); l.querySelector("input").checked = on;
+  });
+}
+document.querySelectorAll(".plan-pick label").forEach(l => l.onclick = () => pickPlan(l.dataset.pick));
+function openSub(plan) {
+  if (STATE.member) { toast("You're already a member. Enjoy the library!"); return; }
+  pickPlan(plan || document.querySelector(".plan-pick input:checked")?.value || "yearly");
+  $("subErr").classList.add("hidden");
+  if (STATE.email && !$("subEmail").value) $("subEmail").value = STATE.email;
+  openModal("subModal");
+}
+function openLogin() { $("loginErr").classList.add("hidden"); openModal("loginModal"); }
+document.querySelectorAll("[data-plan]").forEach(b => b.onclick = () => openSub(b.dataset.plan));
+$("navSignIn").onclick = e => { e.preventDefault(); openLogin(); };
+$("plansSignIn").onclick = e => { e.preventDefault(); openLogin(); };
+
+function showErr(id, msg) { $(id).textContent = msg; $(id).classList.remove("hidden"); }
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body || {}), credentials: "same-origin" });
+  let d = {}; try { d = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error(d.detail || "Something went wrong. Please try again.");
+  return d;
+}
+
+$("subForm").onsubmit = async e => {
+  e.preventDefault(); $("subErr").classList.add("hidden");
+  const plan = document.querySelector(".plan-pick input:checked")?.value;
+  const email = $("subEmail").value.trim(), password = $("subPw").value;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return showErr("subErr", "Please enter a valid email address.");
+  if (password.length < 8) return showErr("subErr", "Please choose a password of at least 8 characters.");
+  const btn = $("subBtn"); btn.disabled = true; btn.textContent = "Opening secure checkout…";
+  try {
+    const d = await post("/api/training/checkout", { plan, email, password });
+    window.location.href = d.url;
+  } catch (err) {
+    showErr("subErr", err.message);
+    btn.disabled = false; btn.textContent = "Continue to secure payment";
+  }
+};
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault(); $("loginErr").classList.add("hidden");
+  const email = $("loginEmail").value.trim(), password = $("loginPw").value;
+  if (!email || !password) return showErr("loginErr", "Please enter your email and password.");
+  const btn = $("loginBtn"); btn.disabled = true; btn.textContent = "Signing in…";
+  try {
+    await post("/api/training/login", { email, password });
+    window.location.href = "/training?signedin=1";
+  } catch (err) {
+    showErr("loginErr", err.message); btn.disabled = false; btn.textContent = "Sign in";
+  }
+};
+
+$("signOutBtn").onclick = async () => { try { await post("/api/training/logout"); } catch (_) {} window.location.href = "/training"; };
+$("manageBtn").onclick = async () => {
+  const b = $("manageBtn"); b.textContent = "Opening…";
+  try { const d = await post("/api/training/portal"); window.location.href = d.url; }
+  catch (err) { b.textContent = "Manage subscription"; toast(err.message); }
+};
+
+function toast(msg) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 4200);
+}
+
+/* ---------- signed-in state ---------- */
+if (STATE.member || STATE.signedInNoPlan) {
+  $("memberBar").classList.remove("hidden");
+  $("navSignIn").textContent = "Sign out";
+  $("navSignIn").onclick = e => { e.preventDefault(); $("signOutBtn").click(); };
+}
+if (STATE.member) {
+  $("memberText").innerHTML = `Signed in as <b>${esc(STATE.email)}</b> · Membership active`;
+  $("plans").classList.add("hidden");
+  $("navCta").textContent = "My library"; $("navCta").href = "#library";
+  $("heroCta").textContent = "Start watching"; $("heroCta").href = "#library";
+} else if (STATE.signedInNoPlan) {
+  $("memberBar").classList.add("warn");
+  $("memberText").innerHTML = `Signed in as <b>${esc(STATE.email)}</b> · No active membership. Choose a plan below to unlock the library.`;
+  $("manageBtn").textContent = "Billing history";
+}
+renderLibrary();
+
+const q = new URLSearchParams(location.search);
+if (q.get("welcome")) toast("Welcome! Your membership is active.");
+else if (q.get("signedin") && STATE.member) toast("Signed in. Enjoy the library!");
+else if (q.get("canceled")) toast("Checkout was canceled. You haven't been charged.");
+else if (q.get("error")) toast("We couldn't confirm your payment yet. Please sign in or contact us.");
+if ([...q.keys()].length) history.replaceState(null, "", "/training" + location.hash);
+if (!STATE.ready && !STATE.member) {
+  document.querySelectorAll("[data-plan]").forEach(b => b.textContent = "Coming soon");
+}
+
+/* ---------- effects (same as the homepage) ---------- */
+const topbar = document.querySelector(".topbar"), bar = $("scrollBar");
+function onScroll() {
+  topbar.classList.toggle("scrolled", window.scrollY > 8);
+  const h = document.documentElement.scrollHeight - window.innerHeight;
+  bar.style.width = (h > 0 ? (window.scrollY / h) * 100 : 0) + "%";
+}
+window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+if ("IntersectionObserver" in window && !reduceMotion) {
+  const io = new IntersectionObserver(entries => entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const sibs = [...e.target.parentElement.children].filter(c => c.classList.contains("reveal"));
+    e.target.style.transitionDelay = Math.min(sibs.indexOf(e.target), 6) * 70 + "ms";
+    e.target.classList.add("in"); io.unobserve(e.target);
+  }), { threshold: 0.1, rootMargin: "0px 0px -30px 0px" });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+} else {
+  document.querySelectorAll(".reveal").forEach(el => el.classList.add("in"));
+}
+</script>
+</body>
+</html>
