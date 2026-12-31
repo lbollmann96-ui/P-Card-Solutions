@@ -240,6 +240,20 @@ body { background: #f2f5f9; }
   .hero .grid-bg, .hero h1 .accent, .btn-cta::after, .upload::before, .ticker .track, .free-badge .tag::after { animation: none; }
 }
 
+/* ---------- services grid: 3 on top, 2 below ---------- */
+.svcs { grid-template-columns: repeat(6, 1fr); }
+.svcs .svc { grid-column: span 2; display: flex; flex-direction: column; }
+.svcs .svc:nth-child(n+4) { grid-column: span 3; }
+.svc p { flex: 1; }
+.svc .new { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .1em; color: #fff;
+  background: #1e8a56; padding: 2px 8px; border-radius: 99px; margin-left: 8px; vertical-align: 2px; }
+@media (max-width: 960px) {
+  .svcs { grid-template-columns: repeat(2, 1fr); }
+  .svcs .svc, .svcs .svc:nth-child(n+4) { grid-column: span 1; }
+  .svcs .svc:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .svcs { grid-template-columns: 1fr; } .svcs .svc:last-child { grid-column: auto; } }
+
 </style>
 </head>
 <body>
@@ -471,7 +485,7 @@ body { background: #f2f5f9; }
     <div class="container">
       <span class="kicker reveal">Beyond the free tool</span>
       <h2 class="reveal">Consulting services</h2>
-      <p class="intro reveal">The free review identifies exceptions. Our consultants help you resolve them and build a P-Card program that holds up under audit.</p>
+      <p class="intro reveal">The free review identifies exceptions. Our consultants help you resolve them, build a P-Card program that holds up under audit and put AI to work in your procurement operations.</p>
       <div class="svcs">
         <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg></div>
           <h3>P-Card program audits</h3><p>Independent review of cardholder activity, approvals and internal controls, with a written findings report.</p>
@@ -485,6 +499,9 @@ body { background: #f2f5f9; }
         <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 4v5h-5"/></svg></div>
           <h3>Reconciliation cleanup</h3><p>Hands-on help bringing overdue or deficient reconciliations current and ready for review.</p>
           <a href="#contact" data-service="Reconciliation cleanup">Get it cleaned up <span>&rarr;</span></a></div>
+        <div class="card svc reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
+          <h3>AI implementation<span class="new">NEW</span></h3><p>Practical AI for P-Card and procurement work: automated reconciliation review, policy assistants and workflow automation, set up safely with staff training.</p>
+          <a href="#contact" data-service="AI implementation">Plan your AI rollout <span>&rarr;</span></a></div>
       </div>
     </div>
   </section>
@@ -513,6 +530,7 @@ body { background: #f2f5f9; }
               <option>Policy and procedure writing</option>
               <option>Cardholder and approver training</option>
               <option>Reconciliation cleanup</option>
+              <option>AI implementation</option>
             </select></div>
           <div class="full"><label for="cMsg">How can we help?</label><textarea id="cMsg" placeholder="Program size, current challenges, deadlines..."></textarea></div>
           <div id="formMsg" class="form-ok hidden"></div>
